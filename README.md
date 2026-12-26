@@ -14,7 +14,7 @@
 | Qoder CN | 已移除（见下） | — | — |
 
 平台协议均按各客户端实测实现；Trae chat 网关可能返回 `4011 access_rejected`（路由级限流/策略拒绝，非实现问题），离线全链路自检已通过。
-**82 项测试**通过，类型检查 0 错误。
+**84 项测试**通过，类型检查 0 错误。
 
 > **Qoder 已移除**：官方 PAT 需网页手动创建，客户端 `auth.v1.dat` 是加密二进制且缺少会话导出脚本，无法真实适配。P2 的实现（COSY 签名 / 双层 SSE / PAT→jobToken）已删除，内核的 `CustomWire` 契约保留给 P3 Trae 复用。需要时按 `docs/DESIGN.md` §16 的 P2 记录重新开发。
 
@@ -23,18 +23,22 @@
 需要 **Node ≥ 22.18** 与已安装的 Pi。
 
 ```bash
-pi install npm:@ysjcqs/pi-tandem      # 安装并写入 settings.json 的 packages
-pi list                       # 确认已安装
-pi --list-models              # 查看新增模型（首次为空是预期行为，见下）
+pi install npm:@ysjcqs/pi-tandem
+pi list
+pi --list-models
 ```
+
+`pi install` 会写入 settings.json 的 `packages`；`pi list` 确认已安装；`pi --list-models` 查看新增模型（首次为空是预期行为，见下）。
 
 升级 / 卸载：
 
 ```bash
-pi update --extension npm:@ysjcqs/pi-tandem   # 升级单个包
-pi update --extensions               # 升级全部已安装包
-pi remove  npm:@ysjcqs/pi-tandem
+pi update --extension npm:@ysjcqs/pi-tandem
+pi update --extensions
+pi remove npm:@ysjcqs/pi-tandem
 ```
+
+依次为：升级单个包、升级全部已安装包、卸载。
 
 安装后在 Pi 会话里执行 `/tandem import workbuddy`（或 `/tandem login workbuddy`），再 `/tandem models workbuddy`。**只为自有 vault 里有账号的平台注册 provider**，所以刚装完 `--list-models` 为空是预期行为；导入/登录成功后 provider 与目录立即生效，可用 `/model` 选择该平台的模型会话。
 
@@ -42,8 +46,10 @@ pi remove  npm:@ysjcqs/pi-tandem
 
 ```bash
 tandem status
-tandem checkin --all           # 可挂到 Windows 任务计划 / cron
+tandem checkin --all
 ```
+
+`checkin --all` 可挂到 Windows 任务计划 / cron。
 
 > `pi install npm:@ysjcqs/pi-tandem` 由 Pi 管理安装目录；`npm i -g @ysjcqs/pi-tandem` 只会装 CLI，不会把扩展注册到 Pi。两者用途不同，按需选择。
 
@@ -52,9 +58,11 @@ tandem checkin --all           # 可挂到 Windows 任务计划 / cron
 ### 本地开发 / 未发布版本
 
 ```bash
-pi install ./path/to/pi-tandem   # 本地路径安装
-pi -e .                         # 临时加载（不写配置）
+pi install ./path/to/pi-tandem
+pi -e .
 ```
+
+`pi install` 为本地路径安装；`pi -e .` 为临时加载（不写配置）。
 
 长期加载并支持 `/reload` 热重载：在 `~/.pi/agent/settings.json` 的 `extensions` 里加本目录绝对路径。与 `pi install` 择一，不要同时配置；`/reload` 适用于 `extensions` 方式。
 
@@ -112,7 +120,7 @@ src/connectors/trae/         byteCrypto 解密、node:sqlite 目录、DeviceProo
 src/ui/commands.ts           /tandem 命令族
 src/ui/format.ts             所有 UI 文案与格式的唯一实现（见 docs/DESIGN.md §10.5）
 bin/                         无头 CLI（tandem.mjs + tandem.cmd）
-test/                        node --test：82 项（仅源码仓库，不进 npm 包）
+test/                        node --test：84 项（仅源码仓库，不进 npm 包）
 ```
 
 新增平台 = 新增 `src/connectors/<id>/` + 在 `src/core/registry.ts` 注册一行，内核不动。

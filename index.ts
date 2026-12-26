@@ -14,6 +14,7 @@ import { activeCredential, recordCurrentModel, recordPoolOutcome } from "./src/c
 import { readJsonObject } from "./src/core/jsonfile.ts";
 import { agentDir } from "./src/core/paths.ts";
 import { createConnectorProvider, type ConnectorProvider } from "./src/core/provider.ts";
+import { dropStaleOAuthCredentials } from "./src/core/pi-auth.ts";
 import type { PoolOutcome } from "./src/core/failover.ts";
 import { CONNECTORS } from "./src/core/registry.ts";
 import { CheckinScheduler } from "./src/core/scheduler.ts";
@@ -55,6 +56,12 @@ function readConfig(): Config {
 
 export default async function tandem(pi: ExtensionAPI): Promise<void> {
   const config = readConfig();
+
+  // auth.json 里如果有旧同 id 实现留下的 oauth 凭据，会屏蔽我们的 apiKey 认证（模型从 /model 消失）
+  const stale = dropStaleOAuthCredentials(CONNECTORS.map((connector) => connector.id));
+  if (stale.removed.length > 0) {
+    console.warn(`[tandem] 清理了 auth.json 里的旧 oauth 凭据（${stale.removed.join(", ")}，已备份 auth.json.tandem.bak），凭据以 tandem vault 为准`);
+  }
 
   /**
    * 只为「我们自己有凭据」的平台注册 provider。

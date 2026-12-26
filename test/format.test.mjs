@@ -194,3 +194,35 @@ test("format: 自动签到通知首行由 format 统一组装", async () => {
   const line = fmt2.autoCheckinReport(outcomes, 100, "签到 3/4");
   assert.equal(line, "自动签到：1 成功 / 4 个账号，合计 +100 积分（本次 1 新签 · 1 已签 · 1 无活动 · 1 失败；今日 签到 3/4）");
 });
+
+test("completions: 第二段参数补全必须保留已输入的子命令（Pi 会替换整段参数文本）", async () => {
+  const { argumentCompletions } = await import("../src/ui/completions.ts");
+
+  // 第一段：子命令
+  const first = argumentCompletions("imp");
+  assert.deepEqual(first, [{ value: "import ", label: "import" }]);
+  // 尾随空格后进入第二段：平台 id，value 必须带上 "import "
+  const second = argumentCompletions("import ");
+  assert.ok(second && second.length > 0);
+  assert.ok(second.some((item) => item.value === "import workbuddy" && item.label === "workbuddy"));
+  // 已输入完整平台名（无尾随空格）回车接受补全时，带子命令的前缀保留
+  const full = argumentCompletions("import workbuddy");
+  assert.ok(full && full.length > 0);
+  assert.ok(full.every((item) => item.value.startsWith("import workbuddy")));
+  assert.ok(full.some((item) => item.value === "import workbuddy" && item.label === "workbuddy"));
+  // 前缀补全同样保留子命令
+  const prefix = argumentCompletions("import workb");
+  assert.ok(prefix && prefix.some((item) => item.value === "import workbuddy"));
+  assert.ok(prefix.every((item) => item.value.startsWith("import workb")));
+  // share 的第三段
+  const share = argumentCompletions("share minimax-code o");
+  assert.ok(share && share.some((item) => item.value === "share minimax-code on"));
+  assert.ok(share.every((item) => item.value.startsWith("share minimax-code o")));
+  // key 只补 workbuddy 系列
+  const key = argumentCompletions("key workb");
+  assert.ok(key && key.length === 2 && key.every((item) => item.value.startsWith("key workbuddy")));
+  // checkin 含 --all
+  assert.ok(argumentCompletions("checkin --")?.some((item) => item.value === "checkin --all"));
+  // 未知子命令不给建议
+  assert.equal(argumentCompletions("bogus "), null);
+});

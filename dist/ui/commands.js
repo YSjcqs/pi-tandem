@@ -19,17 +19,11 @@ import { dataDir } from "../core/paths.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fmt from "./format.js";
-const SUBCOMMANDS = ["status", "login", "import", "use", "checkin", "models", "doctor", "logout", "share", "key", "pool"];
+import { SUBCOMMANDS, argumentCompletions } from "./completions.js";
 export function registerTandemCommand(pi, deps) {
     pi.registerCommand("tandem", {
         description: "桥接其他 agent 的账号：登录 / 导入 / 签到 / 模型 / 体检",
-        getArgumentCompletions: (prefix) => {
-            const parts = prefix.split(/\s+/u);
-            const pool = parts.length <= 1 ? [...SUBCOMMANDS] : [...connectorIds(), "--all", "on", "off"];
-            const current = parts[parts.length - 1] ?? "";
-            const items = pool.filter((item) => item.startsWith(current)).map((value) => ({ value, label: value }));
-            return items.length > 0 ? items : null;
-        },
+        getArgumentCompletions: (prefix) => argumentCompletions(prefix),
         handler: async (args, ctx) => {
             const parts = args.trim().split(/\s+/u).filter((part) => part !== "");
             const sub = (parts[0] ?? "status").toLowerCase();

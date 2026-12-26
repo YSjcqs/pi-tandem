@@ -230,3 +230,27 @@ test("config: 环境变量字符串 bool 生效", async () => {
   assert.equal(bool("ON", false), true);
   assert.equal(bool("garbage", true), true);
 });
+
+test("pi-auth: 清理 auth.json 里旧同 id 实现的 oauth 凭据（不碰 api_key 与其它 provider）", async () => {
+  const { writeFileSync, readFileSync, existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { dropStaleOAuthCredentials } = await import("../src/core/pi-auth.ts");
+
+  const file = join(process.env.PI_CODING_AGENT_DIR, "auth.json");
+  writeFileSync(file, JSON.stringify({
+    workbuddy: { type: "oauth", access: "a", refresh: "r", expires: 1 },
+    deepseek: { type: "api_key", key: "k" },
+    "minimax-code": { type: "api_key", key: "k2" },
+  }, null, 2));
+
+  const first = dropStaleOAuthCredentials(["workbuddy", "workbuddy-global", "minimax-code", "trae"]);
+  assert.deepEqual(first.removed, ["workbuddy"]);
+  const after = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal("workbuddy" in after, false, "oauth 条目被移除");
+  assert.equal("deepseek" in after, true, "其它 provider 不动");
+  assert.equal(after["minimax-code"].type, "api_key", "api_key 条目保留");
+  assert.equal(existsSync(`${file}.tandem.bak`), true, "清理前有备份");
+
+  const second = dropStaleOAuthCredentials(["workbuddy"]);
+  assert.deepEqual(second.removed, [], "幂等：第二次无操作");
+});

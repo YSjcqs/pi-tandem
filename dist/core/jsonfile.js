@@ -32,9 +32,24 @@ export function writeJsonAtomic(path, value, options = {}) {
     try {
         writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
         chmodSync(tmp, 0o600);
-        renameSync(tmp, path);
+        renameWithRetry(tmp, path);
     }
     finally {
         rmSync(tmp, { force: true });
+    }
+}
+/** Windows 上杀软/索引器会短暂占用刚写的文件，rename 伷发 EPERM/EBUSY，重试几次即可。 */
+function renameWithRetry(from, to) {
+    for (let attempt = 0;; attempt += 1) {
+        try {
+            renameSync(from, to);
+            return;
+        }
+        catch (error) {
+            const code = error.code;
+            if (attempt >= 4 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES"))
+                throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        }
     }
 }

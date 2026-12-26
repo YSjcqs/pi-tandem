@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+- Fix: `/tandem` argument completion now keeps the typed subcommand (Pi replaces the whole
+  argument text with the completion value, so `/tandem import workbuddy` no longer becomes
+  `/tandem workbuddy`).
+- Fix: models of a provider disappeared from `/model` when Pi `auth.json` held a legacy
+  `oauth` credential for the same provider id (a leftover from another implementation); the
+  extension now drops such stale entries (backup `auth.json.tandem.bak`) at load.
+- 84 tests.
+
 ## 0.1.0
 
 - Initial release.
