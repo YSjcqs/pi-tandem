@@ -305,3 +305,62 @@ test("catalog: 客户端 features 里的倍率进 label，缺失不编、Max 档
   assert.equal(toEntry(parsed[0], 200000).label, "×0.11", "倍率优先于默认档位当 label");
   assert.equal(toEntry(parsed[1], 200000).label, "light", "没倍率时保留原默认档位 label");
 });
+
+test("catalog: 现役 IDE 的冒号版 key 与下划线版 key 都按当前 uid 精确回退", async () => {
+  const { readModelList } = await import("../src/connectors/trae/catalog.ts");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "tandem-trae-key-"));
+  const file = join(dir, "state.vscdb");
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)");
+  const insert = db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)");
+  // 别的 uid 的行绝不能被命中
+  insert.run("999999_AI.agent.model.model_list_map", JSON.stringify({ solo_agent: [{ name: "WRONG", is_preset: true }] }));
+  // 当前 uid 只有冒号版（现役 IDE 部分版本）
+  insert.run("727225757607818:AI.agent.model.model_list_map", JSON.stringify({ solo_agent: [{ name: "RIGHT", is_preset: true }] }));
+  db.close();
+  const previous = process.env.TRAE_STORAGE_DIR;
+  process.env.TRAE_STORAGE_DIR = dir;
+  try {
+    const doc = await readModelList("727225757607818");
+    assert.ok(doc !== undefined, "冒号版 key 必须可读");
+    assert.equal(doc.solo_agent[0].name, "RIGHT", "不能串到别的 uid 的行");
+    assert.equal(await readModelList(""), undefined, "空 uid 不查");
+    assert.equal(await readModelList("4087331851865226"), undefined, "不存在的 uid 明确 undefined");
+  } finally {
+    if (previous === undefined) delete process.env.TRAE_STORAGE_DIR;
+    else process.env.TRAE_STORAGE_DIR = previous;
+  }
+});
+
+test("billing: 额度接口成功响应没有 code 字段，按 usage_summary 判定", async () => {
+  const { fetchQuota } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    usage_summary: { consumed_amount: 12.5, total_amount: 500, consumption_ratio: 0.025 },
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const u = await fetchQuota({ accountId: "q1", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
+    assert.equal(u.balance, 487.5, "剩余 = total - consumed，不能因为没有 code 判失败");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: 额度接口 http 401 给明确原因，不填 0", async () => {
+  const { fetchQuota } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: 4014, message: "not able to authenticate you" }), {
+    status: 401, headers: { "content-type": "application/json" },
+  });
+  try {
+    const u = await fetchQuota({ accountId: "q2", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(u.balance, undefined);
+    assert.match(u.reason ?? "", /401/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

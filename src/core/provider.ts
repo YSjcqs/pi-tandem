@@ -170,8 +170,9 @@ export function createConnectorProvider(connector: Connector): ConnectorProvider
       const credential = await activeCredential(connector, context.signal, { refresh: true });
       if (credential === undefined) return;
       const result = await connector.catalog(credential, context.signal);
-      // 失败：抛出让 Pi 记录原因，同时保留上一份目录
-      if (!result.ok) throw new Error(scrub(result.reason));
+      // 失败：保留上一份目录，不让单个账号的接口异常把整个 provider 的刷新标成失败
+      // （/model 会弹「Could not refresh」并只显示缓存模型）。原因由 /tandem models / doctor 显式给出。
+      if (!result.ok) return;
       const next = result.value.map((entry) => toModel(entry, credential));
       if (next.length === 0) return;
       writeCatalogSnapshot(connector.id, result.value);

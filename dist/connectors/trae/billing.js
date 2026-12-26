@@ -86,13 +86,16 @@ export async function fetchQuota(credential, signal) {
     const answer = await post(ENTITLEMENT_USAGE_PATH, credential, { req_source: REQ_SOURCE }, signal);
     if (!answer.ok)
         return { unit: "积分", reason: `额度查询失败：${answer.reason}` };
-    if (!answer.json || answer.status >= 400) {
-        return { unit: "积分", reason: `额度查询失败（http ${answer.status}）` };
+    if (answer.status >= 400) {
+        return { unit: "积分", reason: `额度查询失败（http ${answer.status}，${businessMessage(answer.body)}）` };
     }
-    if (businessCode(answer.body) !== 0) {
+    if (!answer.json)
+        return { unit: "积分", reason: "额度查询失败（上游不是 JSON）" };
+    // 额度接口的成功响应没有 code 字段，只有 usage_summary；签到/领奖才用 code 判成功
+    const summary = isPlainObject(answer.body["usage_summary"]) ? answer.body["usage_summary"] : undefined;
+    if (summary === undefined) {
         return { unit: "积分", reason: `额度查询失败（code ${businessCode(answer.body)}）：${businessMessage(answer.body)}` };
     }
-    const summary = isPlainObject(answer.body["usage_summary"]) ? answer.body["usage_summary"] : {};
     const consumed = typeof summary["consumed_amount"] === "number" ? summary["consumed_amount"] : undefined;
     const total = typeof summary["total_amount"] === "number" ? summary["total_amount"] : undefined;
     if (consumed === undefined || total === undefined)

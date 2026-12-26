@@ -202,3 +202,20 @@ perf-arch（架构/性能/安全）。**不重复已修项**，本轮按发现�
 另修：积分明细缺字段时不再折算成 0（未知≠0），`checkin` 未知平台明确报错，
 `refreshStatus()` 移到 `syncCatalog()` 之后，Trae 倍率与默认档位 label 语义写入 README。
 最终 **115 项测试**通过、typecheck 0 错误、`npm pack --dry-run` 105 个文件（含新 `dist/connectors/minimax/multiplier.js`）。
+
+## 0.1.6 实机反馈复盘
+
+用户截图反馈：Trae 模型从 `/model` 消失并报 `Could not refresh trae; showing cached models.`，
+以及状态栏多个账号显示「积分 读不到」。逐一按真实数据核查：
+
+1. `state.vscdb` 里同时有 `4087331851865226_...`（下划线，旧 uid）、
+   `4087331851865226:...` 与 `727225757607818:...`（冒号，当前 uid）。
+   之前 active 账号是旧 uid 所以能读到下划线版；切到新账号后只剩冒号版 → catalog 失败 →
+   `refreshModels` 抛错。修：当前 uid 的两种精确 key 都试，不退化成 LIKE。
+2. 额度接口成功响应**没有 code 字段**（只有 `usage_summary`），旧 `businessCode() !== 0` 判据
+   把它误判成失败（code -1）。修：按 `usage_summary` 判成功，http 401 才给原因。
+3. 另外两个「读不到」是真实上游 401（WorkBuddy 个人账号计费接口、Trae 旧账号凭证），
+   参考实现同样降级为 `creditsUnavailable`；按「未知≠0」显示「积分 读不到」符合设计，不是缺陷。
+
+同时把 `refreshModels` 的 catalog 失败改为「保留上一份目录、不抛」，避免单账号接口异常
+让整个 provider 被 Pi 标成刷新失败。118 项测试通过。

@@ -89,10 +89,16 @@ export function parseGroup(raw, fn) {
     }
     return out;
 }
-/** 从 SQLite 精确读取现役 IDE 那一行；node:sqlite 不可用时明确返回 undefined，不让模块加载崩掉。 */
+/**
+ * 从 SQLite 精确读取现役模型表；node:sqlite 不可用时明确返回 undefined，不让模块加载崩掉。
+ *
+ * 客户端两代 key 并存：`<uid>_AI.agent.model.model_list_map`（并入前 SOLO）与
+ * `<uid>:AI.agent.model.model_list_map`（现役 IDE 部分版本）。只允许**当前 uid** 的两种拼写，
+ * 且按精确等值查 —— `LIKE '<uid>%…'` 会把别的 uid/历史行一起命中，静默换一批模型。
+ */
 export async function readModelList(userId) {
     const path = vscdbFile();
-    if (!existsSync(path))
+    if (!existsSync(path) || userId === "")
         return undefined;
     let DatabaseSync;
     try {
@@ -104,15 +110,22 @@ export async function readModelList(userId) {
     let db;
     try {
         db = new DatabaseSync(path, { readOnly: true });
-        const key = `${userId}_AI.agent.model.model_list_map`;
-        const row = db.prepare("SELECT value FROM ItemTable WHERE key = ?").get(key);
-        const value = row?.value;
-        if (typeof value !== "string")
-            return undefined;
-        const parsed = JSON.parse(value);
-        return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-            ? parsed
-            : undefined;
+        const statement = db.prepare("SELECT value FROM ItemTable WHERE key = ?");
+        for (const key of [`${userId}_AI.agent.model.model_list_map`, `${userId}:AI.agent.model.model_list_map`]) {
+            const row = statement.get(key);
+            if (typeof row?.value !== "string")
+                continue;
+            try {
+                const parsed = JSON.parse(row.value);
+                if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+                    return parsed;
+                }
+            }
+            catch {
+                // 这一行坏了：试下一个精确 key，绝不退化成模糊匹配
+            }
+        }
+        return undefined;
     }
     catch {
         return undefined;

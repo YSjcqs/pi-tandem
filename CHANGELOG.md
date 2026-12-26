@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.6
+
+- Fix: Trae models disappeared with "Could not refresh trae; showing cached models."
+  The current IDE writes its model roster under `<uid>:AI.agent.model.model_list_map`
+  (colon form), while only the `<uid>_...` (underscore) form was queried. Both
+  exact-key spellings are now tried for the current uid, never a fuzzy LIKE.
+- Fix: Trae credit query reported "积分 读不到" for the active account because its
+  success response has no `code` field. Judge success by `usage_summary` instead;
+  HTTP 401 still reports a clear reason (unknown never becomes 0).
+- Fix: a failing connector catalog no longer throws from `refreshModels`, so one
+  account's API error cannot make /model show "Could not refresh" and drop cached
+  models for the whole provider; the previous catalog is kept.
+- 118 tests.
+
+# Changelog
+
 ## 0.1.5
 
 - Footer: show the active tandem account and remaining credits next to the check-in

@@ -63,13 +63,14 @@ export default async function check(_pi) {
   }));
   assert.equal(calls, 0, "第3项 publish=false 应提前 return");
 
-  // catalog 失败：抛错且保留上一份目录
+  // catalog 失败：保留上一份目录且不抛（单个账号接口异常不该让 /model 报 refresh 失败）
   const failing = fakeConnector("pc-fail", { catalog: async () => ({ ok: false, reason: "上游不可用" }) });
   saveAccount(failing.id, { accountId: "p3", label: "C", accessToken: "t", source: "login", extra: {} });
   const failCtx = context({ stored: { models: [{ ...entry("old"), api: "openai-completions", provider: failing.id, baseUrl: "https://fake.example/v1" }] } });
   const failBundle = createConnectorProvider(failing);
-  await assert.rejects(failBundle.provider.refreshModels(failCtx), /上游不可用/u);
+  await failBundle.provider.refreshModels(failCtx);
   assert.equal(failBundle.provider.getModels()[0].id, "old", "失败不能清空目录");
+  assert.equal(failCtx.published.length, 1, "失败不发新目录");
 
   // 成功：publish persist + update 生效
   const ok = fakeConnector("pc-ok");
