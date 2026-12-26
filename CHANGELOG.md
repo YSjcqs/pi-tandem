@@ -4,7 +4,7 @@
 
 - Fix: Trae CN 改为多账号：`/tandem import trae` 不再清掉已有账号（Trae 客户端自身只有一个
   登录态，但 tandem vault 可保存多个账号，用 `/tandem use trae <account>` 切换）。
-- 90 tests.
+- 89 tests.
 
 ## 0.1.3
 
