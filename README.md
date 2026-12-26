@@ -18,26 +18,45 @@
 
 > **Qoder 已移除**：官方 PAT 需网页手动创建，客户端 `auth.v1.dat` 是加密二进制且缺少会话导出脚本，无法真实适配。P2 的实现（COSY 签名 / 双层 SSE / PAT→jobToken）已删除，内核的 `CustomWire` 契约保留给 P3 Trae 复用。需要时按 `docs/DESIGN.md` §16 的 P2 记录重新开发。
 
-## 运行
+## 安装（推荐：npm）
 
-需要 **Node ≥ 22.18**（原生 TypeScript 类型剥离与 `node:sqlite`）。
+需要 **Node ≥ 22.18** 与已安装的 Pi。
 
 ```bash
-pi -e .            # 临时加载
-pi -e . --list-models
+pi install npm:@ysjcqs/pi-tandem      # 安装并写入 settings.json 的 packages
+pi list                       # 确认已安装
+pi --list-models              # 查看新增模型（首次为空是预期行为，见下）
 ```
 
-长期加载并支持 `/reload` 热重载：在 `~/.pi/agent/settings.json` 的 `extensions` 里加本目录绝对路径。也可 `pi install ./path/to/pi-tandem`（写入 `packages`）。两者择一，不要同时配置；`/reload` 适用于 `extensions` 方式。
+升级 / 卸载：
 
-**首次上手**：
-
-```text
-pi -e .
-/tandem import workbuddy        # 或 /tandem login workbuddy
-/tandem models workbuddy
+```bash
+pi update --extension npm:@ysjcqs/pi-tandem   # 升级单个包
+pi update --extensions               # 升级全部已安装包
+pi remove  npm:@ysjcqs/pi-tandem
 ```
 
-只为自有 vault 里有账号的平台注册 provider，所以首次 `--list-models` 为空是预期行为；导入或登录成功后 provider 与目录立即生效。
+安装后在 Pi 会话里执行 `/tandem import workbuddy`（或 `/tandem login workbuddy`），再 `/tandem models workbuddy`。**只为自有 vault 里有账号的平台注册 provider**，所以刚装完 `--list-models` 为空是预期行为；导入/登录成功后 provider 与目录立即生效，可用 `/model` 选择该平台的模型会话。
+
+无头 CLI（签到 / 状态 / 体检）会随 npm 包一起装好：
+
+```bash
+tandem status
+tandem checkin --all           # 可挂到 Windows 任务计划 / cron
+```
+
+> `pi install npm:@ysjcqs/pi-tandem` 由 Pi 管理安装目录；`npm i -g @ysjcqs/pi-tandem` 只会装 CLI，不会把扩展注册到 Pi。两者用途不同，按需选择。
+
+**Pi 包目录**：本包 `keywords` 含 `pi-package`，npm 发布后会被 [pi.dev/packages](https://pi.dev/packages) 自动收录（该目录按 npm registry 的 `keywords:pi-package` 发现，无需额外提交）。`pi.image` / `pi.video` 可选用于目录预览。
+
+### 本地开发 / 未发布版本
+
+```bash
+pi install ./path/to/pi-tandem   # 本地路径安装
+pi -e .                         # 临时加载（不写配置）
+```
+
+长期加载并支持 `/reload` 热重载：在 `~/.pi/agent/settings.json` 的 `extensions` 里加本目录绝对路径。与 `pi install` 择一，不要同时配置；`/reload` 适用于 `extensions` 方式。
 
 ## 命令
 
@@ -105,7 +124,7 @@ pi install ./path/to/pi-tandem      # 本地路径安装（写入 settings.json 
 pi remove  ./path/to/pi-tandem      # 移除
 ```
 
-也可用 `pi -e .` 临时加载，或 `pi install npm:pi-tandem` 从 npm 安装。发布包含 `index.ts`、`bin/`、`src/`、`types/`、`dist/`（无头 CLI 的编译产物）、`docs/`、`README.md`、`LICENSE`、`NOTICE`、`package.json`；`test/`、`connect/`、`tsconfig.json`、`tsconfig.build.json` 只在源码仓库。
+也可用 `pi -e .` 临时加载，或 `pi install npm:@ysjcqs/pi-tandem` 从 npm 安装。发布包含 `index.ts`、`bin/`、`src/`、`types/`、`dist/`（无头 CLI 的编译产物）、`docs/`、`README.md`、`LICENSE`、`NOTICE`、`package.json`；`test/`、`connect/`、`tsconfig.json`、`tsconfig.build.json` 只在源码仓库。
 
 ## 验证
 

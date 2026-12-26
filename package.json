@@ -1,5 +1,5 @@
 {
-  "name": "pi-tandem",
+  "name": "@ysjcqs/pi-tandem",
   "version": "0.1.0",
   "description": "Bridge local AI agent logins into Pi: unified credentials, daily check-ins, and model sessions",
   "keywords": [
@@ -27,7 +27,8 @@
     "docs/DESIGN.md",
     "docs/REVIEW.md",
     "docs/RELEASE-REVIEW.md",
-    "NOTICE"
+    "NOTICE",
+    "CHANGELOG.md"
   ],
   "pi": {
     "extensions": [
@@ -64,5 +65,16 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YSjcqs/pi-tandem.git"
+  },
+  "homepage": "https://github.com/YSjcqs/pi-tandem#readme",
+  "bugs": {
+    "url": "https://github.com/YSjcqs/pi-tandem/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
