@@ -1,0 +1,19 @@
+# Third-party notices
+
+pi-tandem includes protocol facts and small algorithm reimplementations derived from
+MIT-licensed projects used as local reference material. The following copyright notices
+and the MIT permission notice in `LICENSE` apply to those portions:
+
+| Project | Copyright | Ported material |
+| --- | --- | --- |
+| `pi-workbuddy` | Copyright (c) 2026 YSjcqs | WorkBuddy at-rest encrypted field format, AES-256-GCM AAD framing, desktop-app key extraction approach (`src/connectors/workbuddy/at-rest.ts`, `desktop-key.ts`) |
+| ├ `pi-workbuddy-hub` | Copyright (c) lucaslz and contributors | account/credential parsing, at-rest decryption, check-in protocol, fault classification, masking (`src/connectors/workbuddy/`) |
+| ├ `pi-provider-workbuddy` | Copyright (c) lorlike and contributors | upstream endpoint / header / error-code conventions (`src/connectors/workbuddy/facts.ts`, `billing.ts`) |
+| └ `pi-workbuddy` (upstream) | Copyright (c) lutfi238 and contributors | SSE frame normalization and catalog projection conventions (`src/connectors/workbuddy/wire.ts`, `catalog.ts`) |
+| `dsh-minimax-connect` | Copyright (c) 2026 VICqiufeeng | MiniMax Code credential record shape, OAuth token rotation with generation synchronization, local `config.yaml` model roster (`src/connectors/minimax/`) |
+| `dsh-workbuddy-trae-qoder-connect` | Copyright (c) 2026 dsh-connect-solo contributors | Qoder/Trae protocol constants, byteCrypto constant tables (WOE/VOE/JOE/HOE), reasoning-effort mappings (`src/connectors/trae/facts.ts`, `decrypt.ts`) |
+| `dsh-connect-workbuddy` | Copyright (c) 2026 LaoDing | account-pool scoring rules (`src/core/failover.ts`) |
+| `dsh-connect-trae` | Copyright (c) 2026 LaoDing | Trae DeviceProof refresh contract (`src/connectors/trae/refresh.ts`) |
+
+Pi host packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`, `typebox`)
+are supplied by the Pi runtime and are not bundled here.

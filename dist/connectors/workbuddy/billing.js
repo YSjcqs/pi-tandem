@@ -1,0 +1,264 @@
+/**
+ * 计费面：签到、积分、token 续期。
+ *
+ * 顺序严格照客户端：先查活动状态（只读、无副作用），活动没开或今天已签就**不发领奖请求**；
+ * 业务码是「关于今天的答案」，不是可重试的失败。
+ */
+import { boolOf, envelopeCode, envelopeData, envelopeMessage, intOf, isPlainObject, optional, strOf } from "../../core/fields.js";
+import { requestJson } from "../../core/http.js";
+import { CHECKIN_STATUS_PATHS, CLIENT_UA, CODE_ALREADY, CODE_ENDED, CODE_INELIGIBLE, CREDITS_PATH, DAILY_CHECKIN_PATH, ENTERPRISE_CREDITS_PATH, HOSTS, JSON_TIMEOUT_MS, REFRESH_PATH, billingBases, str, } from "./facts.js";
+function toBilling(answer) {
+    if (!answer.ok)
+        return undefined;
+    if (!answer.json) {
+        return { status: answer.status, code: 0, message: answer.text.slice(0, 120), data: {}, json: false };
+    }
+    return {
+        status: answer.status,
+        code: envelopeCode(answer.body),
+        ...optional("message", envelopeMessage(answer.body)),
+        data: envelopeData(answer.body),
+        json: true,
+    };
+}
+/** 账务接口认的 header（客户端的，不是 CLI 的）。 */
+function billingHeaders(credential) {
+    const uid = str(credential, "uid");
+    const enterpriseId = str(credential, "enterpriseId");
+    const domain = str(credential, "domain");
+    return {
+        Authorization: `Bearer ${credential.accessToken}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": CLIENT_UA,
+        ...(uid === "" ? {} : { "X-User-Id": uid }),
+        ...(enterpriseId === "" ? {} : { "X-Enterprise-Id": enterpriseId, "X-Tenant-Id": enterpriseId }),
+        ...(domain === "" ? {} : { "X-Domain": domain }),
+    };
+}
+/**
+ * 依次试基址/路径，只对**网关层失败**（404/405/5xx/非 JSON）换下一个候选；
+ * 401 和业务码是真实答案，换基址只会把同一个答案再问一遍。
+ */
+async function billingWithFallback(credential, paths, signal) {
+    let lastAnswer;
+    let networkFailures = 0;
+    for (const base of billingBases(credential)) {
+        for (const path of paths) {
+            const answer = toBilling(await requestJson({
+                url: `${base}${path}`,
+                hosts: HOSTS,
+                headers: billingHeaders(credential),
+                body: {},
+                timeoutMs: JSON_TIMEOUT_MS,
+                ...(signal === undefined ? {} : { signal }),
+            }));
+            if (answer === undefined) {
+                networkFailures += 1;
+                continue;
+            }
+            const gatewayBroken = answer.status === 404 || answer.status === 405 || answer.status >= 500 || !answer.json;
+            if (gatewayBroken) {
+                lastAnswer = answer;
+                continue;
+            }
+            return { ok: true, value: answer };
+        }
+    }
+    // JSON 的「坏答案」是真实答案，交给调用方分类；非 JSON 的只能是网关/WAF 拦截
+    if (lastAnswer !== undefined && lastAnswer.json)
+        return { ok: true, value: lastAnswer };
+    const detail = lastAnswer === undefined
+        ? `网络错误或超时 ${networkFailures} 次`
+        : `http ${lastAnswer.status}，可能是网关/WAF 拦截`;
+    return { ok: false, reason: `计费接口不可用（${detail}）`, retryable: true };
+}
+/** 上游把明细包在 `Response.Data` 里（两层信封）；取不到就原样返回。 */
+function innerData(data) {
+    const response = data["Response"];
+    if (!isPlainObject(response))
+        return data;
+    const inner = response["Data"];
+    return isPlainObject(inner) ? inner : data;
+}
+export function parseStatus(data) {
+    return {
+        active: boolOf(data, "active", "Active"),
+        todayCheckedIn: boolOf(data, "today_checked_in", "todayCheckedIn"),
+        ...optional("streakDays", intOf(data, "streak_days", "streakDays")),
+        ...optional("dailyCredit", intOf(data, "daily_credit", "dailyCredit")),
+        ...optional("todayCredit", intOf(data, "today_credit", "todayCredit")),
+    };
+}
+export async function fetchCheckinStatus(credential, signal) {
+    const result = await billingWithFallback(credential, CHECKIN_STATUS_PATHS, signal);
+    if (!result.ok)
+        return result;
+    const answer = result.value;
+    if (answer.status === 401)
+        return { ok: false, reason: "登录态失效（http 401），需要重新登录该账号", fatal: true };
+    if (answer.status >= 400) {
+        return { ok: false, reason: `查询签到状态失败（http ${answer.status}）：${answer.message ?? `code=${answer.code}`}`, retryable: true };
+    }
+    if (answer.code !== 0) {
+        return { ok: false, reason: `查询签到状态失败（code=${answer.code}）：${answer.message ?? "上游未说明"}` };
+    }
+    return { ok: true, value: parseStatus(innerData(answer.data)) };
+}
+export async function claimDaily(credential, signal) {
+    const result = await billingWithFallback(credential, [DAILY_CHECKIN_PATH], signal);
+    if (!result.ok)
+        return result;
+    const answer = result.value;
+    if (answer.status === 401)
+        return { ok: false, reason: "签到请求被拒（http 401），登录态已失效", fatal: true };
+    if (answer.status >= 400) {
+        return { ok: false, reason: `签到失败（http ${answer.status}）：${answer.message ?? `code=${answer.code}`}`, retryable: answer.status >= 500 };
+    }
+    return { ok: true, value: { claimed: answer.code === 0, code: answer.code, ...optional("message", answer.message), data: answer.data } };
+}
+function streakText(days) {
+    return days === undefined ? "" : `（连签 ${days} 天）`;
+}
+/** 一个账号的完整签到。幂等：今天已签就只读不写。 */
+export async function checkinAccount(credential, signal) {
+    const status = await fetchCheckinStatus(credential, signal);
+    if (!status.ok)
+        return { state: "failed", reason: status.reason, retryable: status.retryable === true };
+    const value = status.value;
+    if (!value.active)
+        return { state: "unavailable", reason: "当前没有进行中的签到活动（或活动已结束）" };
+    if (value.todayCheckedIn) {
+        const gained = value.todayCredit === undefined ? "" : `，今日 +${value.todayCredit} 积分`;
+        return { state: "already", message: `今天已经签到过了${streakText(value.streakDays)}${gained}` };
+    }
+    const claim = await claimDaily(credential, signal);
+    if (!claim.ok)
+        return { state: "failed", reason: claim.reason, retryable: claim.retryable === true };
+    const result = claim.value;
+    const credit = intOf(result.data, "credit", "Credit") ?? value.dailyCredit;
+    const streakDays = intOf(result.data, "streak_days", "streakDays") ?? value.streakDays;
+    if (result.claimed) {
+        return {
+            state: "claimed",
+            ...optional("gained", credit),
+            ...optional("streakDays", streakDays),
+            message: `签到成功，今日 +${credit ?? "（上游未说明）"} 积分${streakText(streakDays)}`,
+        };
+    }
+    switch (result.code) {
+        case CODE_ALREADY:
+            return { state: "already", message: `今天已经签到过了${streakText(streakDays)}（上游 code ${CODE_ALREADY}）` };
+        case CODE_INELIGIBLE:
+            return { state: "unavailable", reason: `该账号不能参与本次签到：${result.message ?? `code ${CODE_INELIGIBLE}`}` };
+        case CODE_ENDED:
+            return { state: "unavailable", reason: `签到活动已结束：${result.message ?? `code ${CODE_ENDED}`}` };
+        default:
+            return { state: "failed", reason: `签到失败（code=${result.code}）：${result.message ?? "上游未说明"}`, retryable: false };
+    }
+}
+/** 资源包条目里「还剩多少」：优先 Precise 字段，月度包按本周期算。 */
+function packageRemain(raw) {
+    const precise = (key) => {
+        const value = raw[`${key}Precise`];
+        if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)))
+            return Number(value);
+        if (typeof value === "number" && Number.isFinite(value))
+            return value;
+        return intOf(raw, key);
+    };
+    const hasCycle = raw["CycleCapacityRemain"] !== undefined || raw["CycleCapacityRemainPrecise"] !== undefined;
+    return Math.max(0, precise(hasCycle ? "CycleCapacityRemain" : "CapacityRemain") ?? 0);
+}
+function balanceOfUserResource(data) {
+    const accounts = innerData(data)["Accounts"];
+    if (!Array.isArray(accounts))
+        return undefined;
+    let remaining = 0;
+    for (const entry of accounts) {
+        if (!isPlainObject(entry))
+            continue;
+        remaining += packageRemain(entry);
+    }
+    return remaining;
+}
+function balanceOfEnterprise(data) {
+    const wrapper = isPlainObject(data["Data"]) ? data["Data"] : data;
+    const limit = intOf(wrapper, "limitNum", "LimitNum");
+    const used = intOf(wrapper, "credit", "Credit");
+    return limit === undefined || used === undefined ? undefined : Math.max(0, limit - used);
+}
+/** 查剩余积分（只读、不花钱）。读不到给原因，不给 0。 */
+export async function fetchCredits(credential, signal) {
+    const enterprise = str(credential, "enterpriseId") !== "";
+    const result = await billingWithFallback(credential, [enterprise ? ENTERPRISE_CREDITS_PATH : CREDITS_PATH], signal);
+    if (!result.ok)
+        return { unit: "积分", reason: result.reason };
+    const answer = result.value;
+    if (answer.status >= 400 || answer.code !== 0) {
+        const reason = answer.status === 401
+            ? "登录态失效（http 401）"
+            : answer.status === 429
+                ? "上游限流（http 429）"
+                : `http ${answer.status}，业务码 ${answer.code}`;
+        return { unit: "积分", reason };
+    }
+    const balance = enterprise ? balanceOfEnterprise(answer.data) : balanceOfUserResource(answer.data);
+    if (balance === undefined)
+        return { unit: "积分", reason: "上游返回里没有资源包明细" };
+    return { unit: "积分", balance: Math.round(balance * 100) / 100, detail: { enterprise } };
+}
+/** 用 refreshToken 换新 access token。refreshToken 只出现在这里，绝不进聊天请求。 */
+export async function refreshToken(credential, signal) {
+    if (credential.refreshToken === undefined || credential.refreshToken === "") {
+        return { ok: false, reason: "没有 refreshToken，需要重新登录", fatal: true };
+    }
+    const enterpriseId = str(credential, "enterpriseId");
+    const headers = {
+        Accept: "application/json, text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
+        "X-Refresh-Token": credential.refreshToken,
+        "X-Auth-Refresh-Source": "workbuddy",
+        "Content-Type": "application/json",
+        ...(enterpriseId === "" ? {} : { "X-Enterprise-Id": enterpriseId }),
+    };
+    for (const base of billingBases(credential)) {
+        const answer = toBilling(await requestJson({
+            url: `${base}${REFRESH_PATH}`,
+            hosts: HOSTS,
+            headers,
+            body: {},
+            timeoutMs: JSON_TIMEOUT_MS,
+            ...(signal === undefined ? {} : { signal }),
+        }));
+        if (answer === undefined)
+            continue;
+        // 网关不认识这个路径/挂了：换基址，别把「网关坏」当成「token 坏」
+        if (answer.status === 404 || answer.status === 405 || answer.status >= 500)
+            continue;
+        // JSON 的 401 才是上游的明确拒绝；HTML 401 可能是 WAF，按「不知道」继续试
+        if (answer.status === 401 && answer.json) {
+            return { ok: false, reason: "refreshToken 已被上游拒绝（http 401），需要重新登录该账号", fatal: true };
+        }
+        if (answer.code !== 0)
+            continue;
+        const accessToken = typeof answer.data["accessToken"] === "string" ? answer.data["accessToken"] : undefined;
+        if (accessToken === undefined)
+            continue;
+        const expiresIn = intOf(answer.data, "expiresIn");
+        const domain = strOf(answer.data, "domain");
+        return {
+            ok: true,
+            value: {
+                ...credential,
+                accessToken,
+                refreshToken: strOf(answer.data, "refreshToken") ?? credential.refreshToken,
+                expiresAtMs: expiresIn === undefined || expiresIn <= 0
+                    ? credential.expiresAtMs
+                    : Date.now() + expiresIn * 1000,
+                extra: domain === undefined ? credential.extra : { ...credential.extra, domain },
+            },
+        };
+    }
+    return { ok: false, reason: "续期失败（网关不可达或端点不认）", retryable: true };
+}

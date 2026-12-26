@@ -1,0 +1,258 @@
+/**
+ * UI 显示规格的**唯一实现**：所有文案与格式都在这里。
+ *
+ * 改显示只改这个文件；`test/format.test.mjs` 钉住每条文案，
+ * `docs/DESIGN.md` §10.5 是这份代码的说明（内容 + 格式）。
+ *
+ * 通用规则：
+ *   · 账号一律显示为「掩码标签 · accountId 前 6 位」，绝不带 token；
+ *   · 所有给人看的文本过一遍 `scrub()`；
+ *   · 未知 ≠ 0：读不到的字段给原因，不填 0。
+ */
+import { displayLabel, scrub } from "../core/secrets.js";
+// —— 数值 ——
+/** token 数按 k 取整：`1000000 → 1000k`。 */
+export function formatTokens(tokens) {
+    return `${Math.round(tokens / 1000)}k`;
+}
+/** 积分保留两位小数：`63990.14`。 */
+export function formatCredits(value) {
+    return (Math.round(value * 100) / 100).toString();
+}
+/** 倍率固定两位小数：`×1.38`。 */
+export function formatMultiplier(value) {
+    return `×${value.toFixed(2)}`;
+}
+// —— 账号与签到状态 ——
+export function accountName(label, accountId) {
+    return displayLabel(label, accountId);
+}
+export function checkinStateText(state) {
+    switch (state) {
+        case "claimed":
+        case "already":
+            return "今日已签";
+        case "unavailable":
+            return "无活动";
+        case "failed":
+            return "签到失败";
+        case "pending":
+            return "未签";
+        case "unsupported":
+            return "—";
+    }
+}
+/** 落盘记录里的 state → 显示状态（未知值按失败处理）。 */
+export function stateFromRecord(state) {
+    if (state === "claimed" || state === "already" || state === "unavailable" || state === "failed")
+        return state;
+    return "failed";
+}
+// —— 总览 `/tandem` ——
+export function overviewHeader() {
+    return "tandem · 平台总览";
+}
+export function notLoggedInLine(name, id) {
+    return `- ${name}：未登录（/tandem login ${id} 或 /tandem import ${id}）`;
+}
+export function accountLine(name, label, accountId, active, state, credits) {
+    const tail = credits === undefined ? "" : ` · ${credits}`;
+    return `- ${name} · ${accountName(label, accountId)}${active ? "（当前）" : ""}：${checkinStateText(state)}${tail}`;
+}
+/** 积分展示：读不到就给「读不到」，绝不显示 0。 */
+export function creditsText(usage) {
+    if (usage === undefined)
+        return undefined;
+    if (usage.balance !== undefined)
+        return `积分 ${formatCredits(usage.balance)}`;
+    return "积分 读不到";
+}
+export function overviewSummaryLine(summary) {
+    return `签到：${summary}`;
+}
+// —— 状态栏（footer） ——
+/** 没有可签到的账号时返回空串（不占状态栏）。 */
+export function statusText(done, total, running) {
+    return total === 0 ? "" : `签到 ${done}/${total}${running ? "（进行中）" : ""}`;
+}
+/** 汇总用的今日计数（不带「进行中」后缀）。 */
+export function statusCountText(done, total) {
+    return total === 0 ? "" : `签到 ${done}/${total}`;
+}
+// —— 自动签到通知 ——
+export function autoCheckinHeadline(claimed, total, gained) {
+    return `自动签到：${claimed} 成功 / ${total} 个账号${gained > 0 ? `，合计 +${gained} 积分` : ""}`;
+}
+/** 批次结果的完整汇总（含已签/无活动/失败），与状态栏口径一致。 */
+export function autoCheckinSummary(outcomes) {
+    const count = (state) => outcomes.filter((outcome) => outcome.state === state).length;
+    const parts = [`本次 ${count("claimed")} 新签`, `${count("already")} 已签`, `${count("unavailable")} 无活动`, `${count("failed")} 失败`];
+    return parts.join(" · ");
+}
+/** 自动签到通知首行：批次结果 + 完整汇总 + 今日计数。 */
+export function autoCheckinReport(outcomes, gained, todayCount) {
+    const claimed = outcomes.filter((outcome) => outcome.state === "claimed").length;
+    return `${autoCheckinHeadline(claimed, outcomes.length, gained)}（${autoCheckinSummary(outcomes)}；今日 ${todayCount}）`;
+}
+/** 今日没有待签账号时的记录（写进状态，doctor 会显示）。 */
+export function autoCheckinNothing() {
+    return "今日已签，无待签账号";
+}
+export function autoCheckinFailureLine(connectorName, reason) {
+    return `  ⚠ ${connectorName}：${scrub(reason)}`;
+}
+// —— `/tandem models` ——
+export function modelsHeader(name, count) {
+    return `${name} · ${count} 个模型`;
+}
+export function modelLine(entry) {
+    const label = entry.label === undefined ? "" : `（${entry.label}）`;
+    const flags = [entry.reasoning ? "思考" : "", entry.input.includes("image") ? "图像" : ""]
+        .filter((flag) => flag !== "")
+        .join("·");
+    return `- ${entry.id}${label} · ${entry.name} · ${formatTokens(entry.contextWindow)} 窗口 / ${formatTokens(entry.maxTokens)} 输出${flags === "" ? "" : ` · ${flags}`}`;
+}
+// —— `/tandem checkin` ——
+export function checkinLine(name, label, accountId, outcome) {
+    const text = outcome.state === "failed" || outcome.state === "unavailable" ? outcome.reason : outcome.message;
+    return `- ${name} · ${accountName(label, accountId)}：${scrub(text)}`;
+}
+export function noCheckinAccounts() {
+    return "没有可签到的账号";
+}
+// —— `/tandem doctor` ——
+export function doctorHeader() {
+    return "tandem · 体检";
+}
+export function doctorPlatformLine(name, id) {
+    return `- ${name}（${id}）`;
+}
+export function doctorCapabilitiesLine(capabilities, mode) {
+    return `  能力：${capabilities === "" ? "无" : capabilities}；凭据模式：${mode}`;
+}
+export function doctorHostsLine(hosts) {
+    return `  域名白名单：${hosts.join(", ")}`;
+}
+export function doctorShareLine(state) {
+    const text = state === "on" ? "已开启" : state === "off" ? "已关闭" : "未决定（按只读镜像处理）";
+    return `  共享轮换：${text}`;
+}
+export function doctorNoAccountsLine() {
+    return "  账号：未登录";
+}
+export function doctorAccountLine(label, accountId, needsRefresh, error) {
+    const state = needsRefresh ? "需要续期" : "有效";
+    return `  账号 ${accountName(label, accountId)}：${state}${error === undefined ? "" : `；上次续期失败：${scrub(error)}`}`;
+}
+/** 体检里的积分行：读不到时给出原因（比总览的「读不到」更详细）。 */
+export function doctorCreditsLine(usage) {
+    if (usage.balance !== undefined)
+        return `  积分：${formatCredits(usage.balance)} ${usage.unit}`;
+    return `  积分：读不到（${scrub(usage.reason ?? "上游未说明")}）`;
+}
+export function doctorLastCheckinLine(summary) {
+    return `上次签到：${scrub(summary)}`;
+}
+// —— 单条消息 ——
+export function specifyPlatform(ids) {
+    return `请指定平台：${ids.join(" / ")}`;
+}
+export function unknownPlatform(id, ids) {
+    return `未知平台：${id}（可用：${ids.join(" / ")}）`;
+}
+export function unknownSubcommand(sub, subs) {
+    return `未知子命令：${sub}\n可用：${subs.join(" / ")}`;
+}
+export function commandFailed(reason) {
+    return `命令执行失败：${scrub(reason)}`;
+}
+export function notSupported(what, name) {
+    return `${name} 不支持${what}`;
+}
+export function accountNotFound(target) {
+    return `找不到账号：${target}`;
+}
+export function noAccounts(name) {
+    return `${name} 还没有账号`;
+}
+export function selectAccountTitle(name) {
+    return `${name}：选择活跃账号`;
+}
+export function loginUrlMessage(instructions, url) {
+    return `${instructions}\n${url}`;
+}
+export function loginFailed(reason) {
+    return `登录失败：${scrub(reason)}`;
+}
+export function loginSuccess(name, label, accountId) {
+    return `已登录 ${name} · ${accountName(label, accountId)}`;
+}
+export function importFailed(reason) {
+    return `导入失败：${scrub(reason)}`;
+}
+export function importNothing(name) {
+    return `没有发现 ${name} 的本机登录态`;
+}
+export function importSuccess(labels) {
+    return `已导入 ${labels.length} 个账号：${labels.join("、")}`;
+}
+export function switchSuccess(name, label, accountId) {
+    return `已切换 ${name} 的活跃账号为 ${accountName(label, accountId)}`;
+}
+export function logoutSuccess(name) {
+    return `已从 tandem 移除 ${name} 的账号（其他客户端的登录态未改动）`;
+}
+export function logoutNotFound(target) {
+    return `找不到要移除的账号：${target}`;
+}
+export function catalogFailed(reason) {
+    return `拉取模型目录失败：${scrub(reason)}`;
+}
+// —— `/tandem share` ——
+export function shareUsage() {
+    return "用法：/tandem share <platform> <on|off>";
+}
+export function shareConsentTitle() {
+    return "共享 token 轮换";
+}
+export function shareConsentMessage(name) {
+    return `开启后，tandem 会与 ${name} 客户端共享 token 续期（写回其凭据文件）。两个进程同时续期会吊销整族 token，因此用锁串行。是否开启？`;
+}
+export function shareEnabled(name) {
+    return `已开启 ${name} 的共享轮换：tandem 可在客户端未运行时自行续期`;
+}
+export function shareDisabled(name) {
+    return `已关闭 ${name} 的共享轮换：回到只读镜像（不自行续期）`;
+}
+export function shareUndecidedHint(name, id) {
+    return `提示：${name} 当前为只读镜像（不自行续期）；如需 Pi 独立可用，执行 /tandem share ${id} on`;
+}
+// —— `/tandem pool` ——
+export function poolHeader() {
+    return "tandem · 账号池";
+}
+export function poolPlatformLine(name, count) {
+    return `- ${name}（${count} 个账号）`;
+}
+export function poolMemberLine(label, accountId, active, score, reason, modelMatch) {
+    return `  ${accountName(label, accountId)}${active ? "（当前）" : ""} · 分数 ${score}${modelMatch ? " · 同模型" : ""} · ${reason}`;
+}
+export function poolNoAccountsLine() {
+    return "  （无账号）";
+}
+// —— `/tandem key` ——
+export function keyUsage() {
+    return "用法：/tandem key workbuddy";
+}
+export function keyAlreadyReady() {
+    return "at-rest 密钥已就绪，无需再向桌面端提取";
+}
+export function keyExtracted(selected) {
+    return `已从桌面端提取 at-rest 密钥（${scrub(selected)}），后续导入无需再提取`;
+}
+export function keyNotFound(reason, candidates) {
+    const paths = candidates.length === 0
+        ? "（没有找到候选可执行文件，可用 WORKBUDDY_APP_EXECUTABLE 指定）"
+        : `（候选：${candidates.map((candidate) => scrub(candidate)).join("、")}）`;
+    return `提取 at-rest 密钥失败：${scrub(reason)}${paths}`;
+}

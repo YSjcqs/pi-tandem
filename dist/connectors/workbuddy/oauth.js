@@ -1,0 +1,138 @@
+/**
+ * 扫码登录：不装桌面端也能加账号。
+ *
+ * 流程（对上游实测）：
+ *   1. POST `{base}/v2/plugin/auth/state?platform=workbuddy` → `{state, authUrl}`
+ *   2. 用户在浏览器打开授权链接并登录
+ *   3. 轮询 GET `{base}/v2/plugin/auth/token?state={state}` 直到带 token
+ *   4. GET `{base}/v2/plugin/login/account` 补资料（拿不到不让登录失败）
+ *
+ * 登录会话只活在进程内存里：重启即作废。
+ */
+import { randomUUID } from "node:crypto";
+import { envelopeData, expiryToMs, intOf } from "../../core/fields.js";
+import { requestJson } from "../../core/http.js";
+import { CN_BILLING_BASES, GLOBAL_BASE, HOSTS, OAUTH_PREFIX, accountIdOf } from "./facts.js";
+export const LOGIN_TIMEOUT_SECONDS = 1800;
+const sessions = new Map();
+function firstString(source, keys) {
+    for (const key of keys) {
+        const value = source[key];
+        if (typeof value === "string" && value.trim() !== "")
+            return value.trim();
+        if (typeof value === "number" && Number.isFinite(value))
+            return String(value);
+    }
+    return "";
+}
+function loginBase(region) {
+    return region === "cn" ? (CN_BILLING_BASES[0] ?? GLOBAL_BASE) : GLOBAL_BASE;
+}
+export async function startLogin(region, signal) {
+    const base = loginBase(region);
+    const answer = await requestJson({
+        url: `${base}${OAUTH_PREFIX}/auth/state?platform=workbuddy`,
+        hosts: HOSTS,
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: {},
+        ...(signal === undefined ? {} : { signal }),
+    });
+    if (!answer.ok)
+        return { ok: false, reason: `无法开始登录：${answer.reason}` };
+    if (!answer.json)
+        return { ok: false, reason: `登录服务返回了非 JSON（http ${answer.status}）` };
+    const data = envelopeData(answer.body);
+    const state = firstString(data, ["state", "State"]);
+    if (state === "")
+        return { ok: false, reason: `登录服务没有签发 state（http ${answer.status}）` };
+    const url = firstString(data, ["authUrl", "auth_url", "url", "Url"]) || `${base}/login?state=${encodeURIComponent(state)}`;
+    const loginId = `wb_${randomUUID().replaceAll("-", "")}`;
+    sessions.set(loginId, { base, state, expiresAtMs: Date.now() + LOGIN_TIMEOUT_SECONDS * 1000 });
+    return { ok: true, loginId, url, expiresIn: LOGIN_TIMEOUT_SECONDS };
+}
+export function forgetLogin(loginId) {
+    sessions.delete(loginId);
+}
+async function fetchProfile(base, accessToken, domain, signal) {
+    const answer = await requestJson({
+        url: `${base}${OAUTH_PREFIX}/login/account`,
+        hosts: HOSTS,
+        method: "GET",
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: "application/json",
+            ...(domain === "" ? {} : { "X-Domain": domain }),
+        },
+        ...(signal === undefined ? {} : { signal }),
+    });
+    // 展示信息而已：拿不到不影响登录成功
+    return answer.ok && answer.json ? envelopeData(answer.body) : {};
+}
+/** 轮询一次登录结果。`done` 是唯一的停止信号。 */
+export async function pollLogin(loginId, signal) {
+    const session = sessions.get(loginId);
+    if (session === undefined)
+        return { done: true, reason: "登录会话不存在，请重新发起" };
+    if (Date.now() > session.expiresAtMs) {
+        sessions.delete(loginId);
+        return { done: true, reason: "登录已超时，请重新发起" };
+    }
+    const answer = await requestJson({
+        url: `${session.base}${OAUTH_PREFIX}/auth/token?state=${encodeURIComponent(session.state)}`,
+        hosts: HOSTS,
+        method: "GET",
+        headers: { Accept: "application/json" },
+        ...(signal === undefined ? {} : { signal }),
+    });
+    // 传输抖动不等于登录死了：用户可能还在扫码
+    if (!answer.ok || !answer.json)
+        return { done: false };
+    const code = typeof answer.body["code"] === "number" ? answer.body["code"] : -1;
+    if (code !== 0 && code !== 200)
+        return { done: false };
+    const data = envelopeData(answer.body);
+    const accessToken = firstString(data, ["accessToken", "access_token", "AccessToken"]);
+    if (accessToken === "")
+        return { done: false };
+    sessions.delete(loginId);
+    const tokenDomain = firstString(data, ["domain", "Domain"]);
+    const profile = await fetchProfile(session.base, accessToken, tokenDomain, signal);
+    const uid = firstString(profile, ["uid", "Uid", "userId", "UserID"]);
+    const uin = firstString(profile, ["uin", "Uin"]);
+    if (uid === "" && uin === "")
+        return { done: true, reason: "登录成功但拿不到账号身份，无法建立账号槽位" };
+    const expiresAt = intOf(data, "expiresAt", "expires_at");
+    const expiresIn = intOf(data, "expiresIn", "expires_in");
+    return {
+        done: true,
+        credential: {
+            accountId: accountIdOf(uid, uin),
+            label: firstString(profile, ["nickname", "NickName", "ScreenName"]) || (uin !== "" ? uin : uid),
+            accessToken,
+            refreshToken: firstString(data, ["refreshToken", "refresh_token", "RefreshToken"]),
+            expiresAtMs: expiresAt !== undefined
+                ? expiryToMs(expiresAt)
+                : expiresIn !== undefined && expiresIn > 0
+                    ? Date.now() + expiresIn * 1000
+                    : 0,
+            source: "login",
+            extra: {
+                // token 自己的域优先：它决定哪个网关认这份凭据
+                domain: tokenDomain !== "" ? tokenDomain : firstString(profile, ["domain", "Domain"]),
+                uid,
+                uin,
+                enterpriseId: firstString(profile, ["enterpriseId", "EnterpriseId"]),
+            },
+        },
+    };
+}
+/** 上游给的 authUrl 不可信：先过白名单再决定要不要打开。 */
+export function isAllowedLoginUrl(url) {
+    try {
+        return HOSTS.includes(new URL(url).hostname.toLowerCase());
+    }
+    catch {
+        return false;
+    }
+}

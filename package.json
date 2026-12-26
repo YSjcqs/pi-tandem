@@ -1,0 +1,68 @@
+{
+  "name": "pi-tandem",
+  "version": "0.1.0",
+  "description": "Bridge local AI agent logins into Pi: unified credentials, daily check-ins, and model sessions",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "workbuddy",
+    "minimax",
+    "trae",
+    "checkin"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "index.ts",
+    "bin",
+    "src",
+    "types",
+    "dist",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    "package.json",
+    "docs/DESIGN.md",
+    "docs/REVIEW.md",
+    "docs/RELEASE-REVIEW.md",
+    "NOTICE"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "bin": {
+    "tandem": "./bin/tandem.mjs"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/",
+    "test:cli": "node bin/tandem.mjs status",
+    "typecheck": "npx --yes -p typescript@5 tsc -p tsconfig.json --noEmit",
+    "smoke": "pi -e . --list-models",
+    "test:provider": "pi -e ./test/provider.check.mjs -p --no-session -na \"reply with exactly: OK\"",
+    "build": "npx --yes -p typescript@5 tsc -p tsconfig.build.json && node scripts/fix-dist-imports.cjs"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "typebox": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8"
+  }
+}

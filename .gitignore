@@ -1,0 +1,25 @@
+# Local-only config (contains absolute paths to this machine's Pi install)
+tsconfig.local.json
+*.local.json
+
+# Credentials and runtime state written by the extension
+tandem/
+agent/tandem/
+
+# Dependencies
+node_modules/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Local / build artifacts
+.pi/
+*.bak
+*.tmp
+*.log
+*.tgz
+connect/**/.git/
+
+# Local reference repos (never commit)
+connect/

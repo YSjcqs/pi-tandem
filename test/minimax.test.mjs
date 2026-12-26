@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "tandem-minimax-"));
+const clientDir = mkdtempSync(join(tmpdir(), "minimax-client-"));
+process.env.MINIMAX_AUTH_FILE = join(clientDir, "auth.json");
+process.env.MINIMAX_CONFIG_FILE = join(clientDir, "config.yaml");
+
+const { credentialOf, discoverClient, readClientRecord, accountIdOf } = await import("../src/connectors/minimax/discover.ts");
+const { FALLBACK_MODELS, parseModels, thinkingMapOf, toEntry, fetchCatalog } = await import("../src/connectors/minimax/catalog.ts");
+const { nextGeneration, refreshClientCredential } = await import("../src/connectors/minimax/refresh.ts");
+const { minimaxWire } = await import("../src/connectors/minimax/wire.ts");
+const { createMinimaxConnector, shareState } = await import("../src/connectors/minimax/index.ts");
+
+const RECORD_KEY = "com.minimax.mcode.oauth.prod.cn\u0000EuQLUKHPuvhJB3nwFS5ziGUWkeTQMgq9WnUKl5urmNo";
+
+function writeAuth(record, state) {
+  writeFileSync(process.env.MINIMAX_AUTH_FILE, JSON.stringify({ schemaVersion: 1, records: { [RECORD_KEY]: record } }, null, 2));
+  if (state !== undefined) writeFileSync(join(clientDir, "auth-state.json"), JSON.stringify(state, null, 2));
+}
+
+test("discover: 读客户端凭据（只读）", () => {
+  writeAuth({
+    schemaVersion: 1,
+    accessToken: "mmoat_token",
+    refreshToken: "mmoat_refresh",
+    tokenType: "Bearer",
+    clientId: "mcode-public",
+    audience: "agent-backend",
+    expiresAtMs: 1_800_000_000_000,
+    generation: 3,
+  });
+
+  const client = readClientRecord();
+  assert.equal(client?.key, RECORD_KEY);
+  const credential = credentialOf(client);
+  assert.equal(credential?.accessToken, "mmoat_token");
+  assert.equal(credential?.refreshToken, "mmoat_refresh");
+  assert.equal(credential?.expiresAtMs, 1_800_000_000_000);
+  assert.equal(credential?.accountId, accountIdOf(RECORD_KEY));
+  assert.equal(credential?.label, "mcode-EuQLUK", "展示名取记录键随机串前 6 位");
+  assert.equal(credential?.extra["generation"], 3);
+
+  const discovered = discoverClient();
+  assert.equal(discovered.ok, true);
+  assert.equal(discovered.ok && discovered.value.length, 1);
+});
+
+test("discover: 读不了 / 没有 accessToken 都给明确原因", () => {
+  writeAuth({ schemaVersion: 1, refreshToken: "only-refresh" });
+  assert.equal(credentialOf(readClientRecord()), undefined);
+  const noToken = discoverClient();
+  assert.equal(noToken.ok, false);
+  assert.match(noToken.reason, /accessToken/u);
+});
+
+test("refresh: 锁内采纳更新的凭据，不发网络请求也不改文件", async () => {
+  const far = Date.now() + 60 * 60_000;
+  writeAuth({ accessToken: "at-new", refreshToken: "rt-new", expiresAtMs: far, generation: 4 }, { generation: 4, status: "authenticated" });
+  const before = readFileSync(process.env.MINIMAX_AUTH_FILE, "utf8");
+
+  const result = await refreshClientCredential();
+  assert.equal(result.ok, true);
+  assert.equal(result.ok && result.value.accessToken, "at-new");
+  assert.equal(readFileSync(process.env.MINIMAX_AUTH_FILE, "utf8"), before, "未过期时绝不改客户端文件");
+});
+
+test("refresh: generation 取两个文件的最大值 + 1", () => {
+  writeAuth({ accessToken: "at", refreshToken: "rt", generation: 3 }, { generation: 5 });
+  assert.equal(nextGeneration({ generation: 3 }), 6);
+  writeAuth({ accessToken: "at", refreshToken: "rt", generation: 9 }, { generation: 5 });
+  assert.equal(nextGeneration({ generation: 9 }), 10);
+});
+
+const CONFIG = `
+provider:
+  minimax:
+    models:
+      MiniMax-M3.1-Flash:
+        name: M3.1 Flash
+        limit:
+          context: 512000
+          output: 128000
+        modalities:
+          input:
+            - text
+            - image
+            - video
+        thinking_config:
+          mode: forced_on
+        thinking:
+          effortOptions:
+            - default
+            - low
+            - medium
+            - high
+            - xhigh
+            - max
+          defaultEffort: default
+        contextWindowOptions:
+          - 512000
+          - 1000000
+      MiniMax-M3:
+        name: M3
+        limit:
+          context: 512000
+          output: 128000
+        thinking_config:
+          mode: switchable
+      MiniMax-M2.7:
+        name: M2.7
+        limit:
+          context: 200000
+          output: 128000
+        thinking_config:
+          mode: disabled
+    other:
+      ignored: true
+`;
+
+test("catalog: 解析 config.yaml 的 models 块", () => {
+  const models = parseModels(CONFIG);
+  assert.deepEqual(models.map((model) => model.id), ["MiniMax-M3.1-Flash", "MiniMax-M3", "MiniMax-M2.7"]);
+
+  const flash = models[0];
+  assert.equal(flash.name, "M3.1 Flash");
+  assert.equal(flash.context, 512_000);
+  assert.equal(flash.contextMax, 1_000_000);
+  assert.equal(flash.maxTokens, 128_000);
+  assert.equal(flash.vision, true);
+  assert.equal(flash.video, true);
+  assert.equal(flash.thinking, "forced_on");
+  assert.deepEqual(flash.efforts, ["default", "low", "medium", "high", "xhigh", "max"]);
+  assert.equal(flash.defaultEffort, "default");
+
+  assert.equal(models[1].thinking, "switchable");
+  assert.equal(models[2].thinking, "disabled");
+});
+
+test("catalog: 目录条目（思考档位映射 / 不上报 video / 关闭思考）", () => {
+  const [flash, m3, m27] = parseModels(CONFIG).map(toEntry);
+
+  assert.deepEqual(flash.input, ["text", "image"], "video 永不上报");
+  assert.equal(flash.reasoning, true);
+  // 上游没声明 minimal：pi 的 minimal 折进 low
+  assert.deepEqual(flash.thinkingLevelMap, {
+    off: null,
+    minimal: "low",
+    low: "low",
+    medium: "medium",
+    high: "high",
+    xhigh: "xhigh",
+    max: "max",
+  });
+  assert.equal(flash.compat?.["forceAdaptiveThinking"], true, "声明了 effort 阶梯就必须走 adaptive thinking");
+  assert.deepEqual(flash.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+  // 没有声明阶梯：不给映射（上游按 budget 路径接受）
+  assert.equal(m3.thinkingLevelMap, undefined);
+  assert.equal(m3.compat, undefined);
+
+  // 明确关闭思考的模型不能报成支持思考
+  assert.equal(m27.reasoning, false);
+
+  assert.equal(thinkingMapOf({ ...FALLBACK_MODELS[1] }), undefined);
+});
+
+test("catalog: config.yaml 读不到时回落内置清单", () => {
+  process.env.MINIMAX_CONFIG_FILE = join(clientDir, "missing.yaml");
+  const result = fetchCatalog();
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.ok && result.value.map((entry) => entry.id), FALLBACK_MODELS.map((model) => model.id));
+});
+
+test("wire: token 只走 Authorization header", () => {
+  const credential = { accountId: "a", label: "l", accessToken: "mmoat_x", source: "desktop", extra: {} };
+  assert.equal(minimaxWire.api, "anthropic-messages");
+  assert.equal(minimaxWire.baseUrl(credential), "https://agent.minimax.cn/mavis/api/v1/llm");
+  assert.equal(minimaxWire.apiKey?.(credential), undefined, "走 apiKey 会被 pi-ai 放进 x-api-key，实测 401");
+  assert.deepEqual(minimaxWire.authHeaders(credential), { Authorization: "Bearer mmoat_x" });
+});
+
+test("connector: 共享轮换默认关闭（mirror），开关后变 shared-rotation", () => {
+  const connector = createMinimaxConnector();
+  assert.equal(connector.id, "minimax-code");
+  assert.equal(connector.capabilities.shareRotation, true);
+  assert.equal(connector.capabilities.multiAccount, false);
+  assert.equal(connector.capabilities.login, undefined, "没有已知登录流程，只能从客户端导入");
+
+  assert.equal(shareState(), "undecided");
+  assert.equal(connector.credentialMode, "mirror", "未决定时按只读镜像处理，绝不自行续期");
+
+  connector.setShareRotation?.(true);
+  assert.equal(shareState(), "on");
+  assert.equal(connector.credentialMode, "shared-rotation");
+
+  connector.setShareRotation?.(false);
+  assert.equal(connector.credentialMode, "mirror");
+
+  // 环境变量优先于偏好
+  process.env.TANDEM_MINIMAX_SHARE = "1";
+  assert.equal(connector.credentialMode, "shared-rotation");
+  delete process.env.TANDEM_MINIMAX_SHARE;
+});
