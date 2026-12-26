@@ -65,3 +65,25 @@
 | npm 全局 shim | 另在临时 prefix 上 `npm i -g <tgz>` 后 `tandem.cmd status` 正常 |
 
 结论：本地路径安装、npm 包布局加载、无头 CLI、命令与真实会话均在该独立环境通过。
+
+## 实际发布（npm）
+
+- 包：`@ysjcqs/pi-tandem@0.1.0`，public，`latest` tag，99 文件。
+- 名字选择：`pi-tandem` 已被他人占用（tandem-skills），改用 scoped 名 `@ysjcqs/pi-tandem`，与仓库名一致且 Pi 官方支持 `pi install npm:@scope/name`。
+- 授权：npm 新账号强制要求「2FA 或带 bypass-2FA 的 granular token」；账号 2FA 未开启，故在 npmjs.com 生成了勾选 Bypass 2FA、Read and write 的 granular token 用于发布（未写入仓库）。
+- 发布后 registry 匿名查询短暂 404 属 Cloudflare 缓存（`max-age=300`），缓存过期后 `npm view` / `npm pack @ysjcqs/pi-tandem` 正常。
+- pi.dev gallery：按 `keywords:pi-package` 自动发现，无需提交；npm 搜索索引与 gallery 有刷新延迟。
+
+### npm 安装实测（F:\Agent\pi-dev，Pi 1.12.0）
+
+`pi install npm:@ysjcqs/pi-tandem` 成功，settings.json 的 packages 写入 `npm:@ysjcqs/pi-tandem`；移除本地路径安装后单独验证：
+
+| 项 | 结果 |
+| --- | --- |
+| `--list-models` | workbuddy 42 + minimax-code 4 个模型 |
+| `tandem` 命令注册 | `get_commands` 含 `tandem` |
+| 真实会话 | `--model workbuddy/hy4std` 返回 `OK` |
+| `/tandem` 命令 | 总览通知（账号/签到/积分）+ `签到 2/2` footer，无「进行中」 |
+| CLI shim | `agent/npm/node_modules/.bin/tandem.cmd status` 正常 |
+
+README 已改为 npm 优先的安装/升级/卸载流程。
