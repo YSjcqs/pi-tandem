@@ -279,4 +279,5 @@ test("connector: 能力声明与 custom wire", () => {
   assert.equal(c.wire.kind, "custom");
   assert.equal(c.capabilities.refresh, true);
   assert.equal(c.capabilities.login, undefined, "只能从本机客户端只读导入");
+  assert.equal(c.capabilities.multiAccount, true, "Trae 客户端只有一个登录态，但 vault 可存多个账号");
 });
