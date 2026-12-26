@@ -14,7 +14,7 @@
 | Qoder CN | 已移除（见下） | — | — |
 
 平台协议均按各客户端实测实现；Trae chat 网关可能返回 `4011 access_rejected`（路由级限流/策略拒绝，非实现问题），离线全链路自检已通过。
-**84 项测试**通过，类型检查 0 错误。
+**88 项测试**通过，类型检查 0 错误。
 
 > **Qoder 已移除**：官方 PAT 需网页手动创建，客户端 `auth.v1.dat` 是加密二进制且缺少会话导出脚本，无法真实适配。P2 的实现（COSY 签名 / 双层 SSE / PAT→jobToken）已删除，内核的 `CustomWire` 契约保留给 P3 Trae 复用。需要时按 `docs/DESIGN.md` §16 的 P2 记录重新开发。
 
@@ -120,7 +120,7 @@ src/connectors/trae/         byteCrypto 解密、node:sqlite 目录、DeviceProo
 src/ui/commands.ts           /tandem 命令族
 src/ui/format.ts             所有 UI 文案与格式的唯一实现（见 docs/DESIGN.md §10.5）
 bin/                         无头 CLI（tandem.mjs + tandem.cmd）
-test/                        node --test：84 项（仅源码仓库，不进 npm 包）
+test/                        node --test：88 项（仅源码仓库，不进 npm 包）
 ```
 
 新增平台 = 新增 `src/connectors/<id>/` + 在 `src/core/registry.ts` 注册一行，内核不动。

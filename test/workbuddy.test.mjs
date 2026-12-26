@@ -298,3 +298,98 @@ test("wire: createChatFetch 不跟随重定向", async () => {
     globalThis.fetch = original;
   }
 });
+
+function makeJwt(payload) {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
+  return `${b64({ alg: "RS256", typ: "JWT" })}.${b64(payload)}.sig`;
+}
+
+test("oauth: jwtIdentityOf 从 token payload 取身份，畸形 token 返回空", async () => {
+  const { jwtIdentityOf } = await import("../src/connectors/workbuddy/oauth.ts");
+  const id = jwtIdentityOf(makeJwt({ sub: "u-1", nickname: "昵称", enterprise_id: "ent-9" }));
+  assert.equal(id.sub, "u-1");
+  assert.equal(id.nickname, "昵称");
+  assert.equal(id.enterpriseId, "ent-9");
+  assert.equal(jwtIdentityOf("not-a-jwt").sub, "");
+  assert.equal(jwtIdentityOf("a.!!!notbase64").sub, "");
+});
+
+test("oauth 登录: 优先用 /v2/plugin/account 的资料，旧 /login/account 回 12151 不影响", async () => {
+  const { startLogin, pollLogin } = await import("../src/connectors/workbuddy/oauth.ts");
+  const original = globalThis.fetch;
+  const seen = [];
+  const jwt = makeJwt({ sub: "jwt-uid", nickname: "jwt-nick" });
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    seen.push(u);
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (u.includes("/v2/plugin/auth/state")) return json({ code: 0, data: { state: "st", authUrl: "https://www.codebuddy.cn/login?state=st" } });
+    if (u.includes("/v2/plugin/auth/token")) return json({ code: 0, data: { accessToken: jwt, refreshToken: "rt", expiresIn: 3600, domain: "" } });
+    if (u.endsWith("/v2/plugin/account")) {
+      return json({ code: 0, data: { uid: "profile-uid", nickname: "profile-nick", uin: "9988", enterpriseId: "ent-1" } });
+    }
+    if (u.includes("/v2/plugin/login/account")) return json({ code: 12151, data: {} });
+    return json({ code: 404 }, 404);
+  };
+  try {
+    const started = await startLogin("cn");
+    assert.ok(started.ok, started.ok ? "" : started.reason);
+    const polled = await pollLogin(started.loginId);
+    assert.equal(polled.done, true);
+    assert.ok(polled.done && "credential" in polled, JSON.stringify(polled));
+    assert.equal(polled.credential.extra.uid, "profile-uid");
+    assert.equal(polled.credential.extra.uin, "9988");
+    assert.equal(polled.credential.extra.enterpriseId, "ent-1");
+    assert.equal(polled.credential.label, "profile-nick");
+    assert.equal(seen.some((u) => u.endsWith("/v2/plugin/login/account")), false, "新端点成功则不需要旧端点");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("oauth 登录: 两个资料端点都返回 12151 空资料时用 JWT 身份兜底", async () => {
+  const { startLogin, pollLogin } = await import("../src/connectors/workbuddy/oauth.ts");
+  const original = globalThis.fetch;
+  const jwt = makeJwt({ sub: "jwt-uid-2", nickname: "jwt-nick-2", preferred_username: "pref" });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (u.includes("/v2/plugin/auth/state")) return json({ code: 0, data: { state: "st2", authUrl: "https://www.codebuddy.cn/login?state=st2" } });
+    if (u.includes("/v2/plugin/auth/token")) return json({ code: 0, data: { accessToken: jwt, refreshToken: "rt", expiresIn: 3600 } });
+    if (u.includes("/v2/plugin/")) return json({ code: 12151, msg: "12151:not choose login account", data: {} });
+    return json({ code: 404 }, 404);
+  };
+  try {
+    const started = await startLogin("cn");
+    assert.ok(started.ok, started.ok ? "" : started.reason);
+    const polled = await pollLogin(started.loginId);
+    assert.ok(polled.done && "credential" in polled, JSON.stringify(polled));
+    assert.equal(polled.credential.extra.uid, "jwt-uid-2");
+    assert.equal(polled.credential.label, "jwt-nick-2");
+    assert.match(polled.credential.accountId, /^[0-9a-f]{16}$/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("oauth 登录: 令牌不是 JWT 且资料全空时明确报错，不用空身份建槽位", async () => {
+  const { startLogin, pollLogin } = await import("../src/connectors/workbuddy/oauth.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (u.includes("/v2/plugin/auth/state")) return json({ code: 0, data: { state: "st3", authUrl: "https://www.codebuddy.cn/login?state=st3" } });
+    if (u.includes("/v2/plugin/auth/token")) return json({ code: 0, data: { accessToken: "opaque-token", refreshToken: "rt", expiresIn: 3600 } });
+    if (u.includes("/v2/plugin/")) return json({ code: 12151, data: {} });
+    return json({ code: 404 }, 404);
+  };
+  try {
+    const started = await startLogin("cn");
+    assert.ok(started.ok, started.ok ? "" : started.reason);
+    const polled = await pollLogin(started.loginId);
+    assert.ok(polled.done && "reason" in polled);
+    assert.match(polled.reason, /拿不到账号身份/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

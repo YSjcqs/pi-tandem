@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- Fix: WorkBuddy scan login failed with "登录成功但拿不到账号身份" because upstream
+  /v2/plugin/login/account now answers code 12151 with an empty profile for every
+  credential. Read the profile from /v2/plugin/account first (legacy endpoint kept as
+  fallback), reject empty profiles, and fall back to the access token's JWT claims
+  (sub / nickname / uin / enterprise_id) for identity.
+- 88 tests.
+
 ## 0.1.1
 
 - Fix: `/tandem` argument completion now keeps the typed subcommand (Pi replaces the whole

@@ -5,7 +5,8 @@
  *   1. POST `{base}/v2/plugin/auth/state?platform=workbuddy` → `{state, authUrl}`
  *   2. 用户在浏览器打开授权链接并登录
  *   3. 轮询 GET `{base}/v2/plugin/auth/token?state={state}` 直到带 token
- *   4. GET `{base}/v2/plugin/login/account` 补资料（拿不到不让登录失败）
+ *   4. 取账号资料（`GET /v2/plugin/account`，旧 `/v2/plugin/login/account` 作回退）；
+ *      都拿不到时从 access token 的 JWT payload 取身份（`sub`/`nickname`/`uin`）
  *
  * 登录会话只活在进程内存里：重启即作废。
  */
@@ -54,20 +55,60 @@ export async function startLogin(region, signal) {
 export function forgetLogin(loginId) {
     sessions.delete(loginId);
 }
+/**
+ * 读 access token 的 JWT payload 取身份（**不是鉴权**）：token 已被 /auth/token 接受，
+ * 这些字段只当展示名与稳定账号 id 的种子用。畸形的 token 返回空。
+ */
+export function jwtIdentityOf(token) {
+    const empty = { sub: "", nickname: "", uin: "", preferredUsername: "", enterpriseId: "" };
+    const parts = token.split(".");
+    if (parts.length < 2)
+        return empty;
+    try {
+        const parsed = JSON.parse(Buffer.from(parts[1] ?? "", "base64url").toString("utf8"));
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+            return empty;
+        const payload = parsed;
+        return {
+            sub: firstString(payload, ["sub", "Sub"]),
+            nickname: firstString(payload, ["nickname", "NickName"]),
+            uin: firstString(payload, ["uin", "Uin"]),
+            preferredUsername: firstString(payload, ["preferred_username", "preferredUsername", "PreferredUsername"]),
+            enterpriseId: firstString(payload, ["enterprise_id", "enterpriseId", "EnterpriseId"]),
+        };
+    }
+    catch {
+        return empty;
+    }
+}
+/**
+ * 取账号资料。
+ *
+ * 上游的 `/v2/plugin/login/account` 现在对任何凭据都回 `code 12151` 空信封（not choose login account），
+ * 真正能拿到身份的是 `GET /v2/plugin/account`。先试新端点，旧端点作回退，
+ * 没有 `uid` 的空资料一律不认。
+ */
 async function fetchProfile(base, accessToken, domain, signal) {
-    const answer = await requestJson({
-        url: `${base}${OAUTH_PREFIX}/login/account`,
-        hosts: HOSTS,
-        method: "GET",
-        headers: {
-            Authorization: `Bearer ${accessToken}`,
-            Accept: "application/json",
-            ...(domain === "" ? {} : { "X-Domain": domain }),
-        },
-        ...(signal === undefined ? {} : { signal }),
-    });
-    // 展示信息而已：拿不到不影响登录成功
-    return answer.ok && answer.json ? envelopeData(answer.body) : {};
+    const headers = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+        ...(domain === "" ? {} : { "X-Domain": domain }),
+    };
+    for (const path of [`${OAUTH_PREFIX}/account`, `${OAUTH_PREFIX}/login/account`]) {
+        const answer = await requestJson({
+            url: `${base}${path}`,
+            hosts: HOSTS,
+            method: "GET",
+            headers,
+            ...(signal === undefined ? {} : { signal }),
+        });
+        if (!answer.ok || !answer.json)
+            continue;
+        const candidate = envelopeData(answer.body);
+        if (firstString(candidate, ["uid", "Uid", "userId", "UserID"]) !== "")
+            return candidate;
+    }
+    return {};
 }
 /** 轮询一次登录结果。`done` 是唯一的停止信号。 */
 export async function pollLogin(loginId, signal) {
@@ -98,17 +139,21 @@ export async function pollLogin(loginId, signal) {
     sessions.delete(loginId);
     const tokenDomain = firstString(data, ["domain", "Domain"]);
     const profile = await fetchProfile(session.base, accessToken, tokenDomain, signal);
-    const uid = firstString(profile, ["uid", "Uid", "userId", "UserID"]);
-    const uin = firstString(profile, ["uin", "Uin"]);
+    // 两个资料端点都空时从 token 自己的 JWT payload 取身份（上游资料接口已改成只回 12151）
+    const jwt = jwtIdentityOf(accessToken);
+    const uid = firstString(profile, ["uid", "Uid", "userId", "UserID"]) || jwt.sub;
+    const uin = firstString(profile, ["uin", "Uin"]) || jwt.uin;
     if (uid === "" && uin === "")
-        return { done: true, reason: "登录成功但拿不到账号身份，无法建立账号槽位" };
+        return { done: true, reason: "登录成功但拿不到账号身份（资料接口未返回资料，令牌里也没有可用身份），无法建立账号槽位" };
     const expiresAt = intOf(data, "expiresAt", "expires_at");
     const expiresIn = intOf(data, "expiresIn", "expires_in");
     return {
         done: true,
         credential: {
             accountId: accountIdOf(uid, uin),
-            label: firstString(profile, ["nickname", "NickName", "ScreenName"]) || (uin !== "" ? uin : uid),
+            label: firstString(profile, ["nickname", "NickName", "ScreenName"])
+                || jwt.nickname || jwt.preferredUsername
+                || (uin !== "" ? uin : uid),
             accessToken,
             refreshToken: firstString(data, ["refreshToken", "refresh_token", "RefreshToken"]),
             expiresAtMs: expiresAt !== undefined
@@ -122,7 +167,7 @@ export async function pollLogin(loginId, signal) {
                 domain: tokenDomain !== "" ? tokenDomain : firstString(profile, ["domain", "Domain"]),
                 uid,
                 uin,
-                enterpriseId: firstString(profile, ["enterpriseId", "EnterpriseId"]),
+                enterpriseId: firstString(profile, ["enterpriseId", "EnterpriseId"]) || jwt.enterpriseId,
             },
         },
     };
