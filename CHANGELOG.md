@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Fix: footer 签到状态在新增/删除账号、手动签到后不刷新（一直停在启动时的 2/2）的问题。
+  现在登录/导入/删号/手动签到后立即刷新状态栏计数。
+- 89 tests.
+
 ## 0.1.2
 
 - Fix: WorkBuddy scan login failed with "登录成功但拿不到账号身份" because upstream

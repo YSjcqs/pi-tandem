@@ -67,13 +67,13 @@ async function dispatch(
     case "use":
       return useCommand(deps, rest[0], rest[1], ctx);
     case "checkin":
-      return checkinCommand(rest[0], ctx);
+      return checkinCommand(deps, rest[0], ctx);
     case "models":
       return modelsCommand(rest[0], ctx);
     case "doctor":
       return doctorCommand(deps, ctx);
     case "logout":
-      return logoutCommand(rest[0], rest[1], ctx);
+      return logoutCommand(deps, rest[0], rest[1], ctx);
     case "share":
       return shareCommand(deps, rest[0], rest[1], ctx);
     case "key":
@@ -231,6 +231,7 @@ async function loginCommand(
   }
   saveAccount(connector.id, result.value);
   deps.ensureProvider(connector);
+  deps.scheduler.refreshStatus();
   await deps.syncCatalog(connector, ctx.signal);
   ctx.ui.notify(fmt.loginSuccess(connector.name, result.value.label, result.value.accountId), "info");
 }
@@ -260,6 +261,7 @@ async function importCommand(deps: TandemDeps, id: string | undefined, ctx: Exte
   const first = result.value[0];
   if (first !== undefined) setActive(connector.id, first.accountId);
   deps.ensureProvider(connector);
+  deps.scheduler.refreshStatus();
   await deps.syncCatalog(connector, ctx.signal);
 
   const labels = result.value.map((credential) => fmt.accountName(credential.label, credential.accountId));
@@ -319,7 +321,7 @@ async function useCommand(
   ctx.ui.notify(fmt.switchSuccess(connector.name, found.label, found.accountId), "info");
 }
 
-async function checkinCommand(id: string | undefined, ctx: ExtensionCommandContext): Promise<void> {
+async function checkinCommand(deps: TandemDeps, id: string | undefined, ctx: ExtensionCommandContext): Promise<void> {
   const connectors = id === undefined || id === "--all"
     ? CONNECTORS
     : [findConnector(id)].filter((connector): connector is Connector => connector !== undefined);
@@ -336,6 +338,7 @@ async function checkinCommand(id: string | undefined, ctx: ExtensionCommandConte
       lines.push(fmt.checkinLine(connector.name, account.label, account.accountId, outcome));
     }
   }
+  deps.scheduler.refreshStatus();
   ctx.ui.notify(lines.length === 0 ? fmt.noCheckinAccounts() : lines.join("\n"), "info");
 }
 
@@ -391,7 +394,7 @@ async function doctorCommand(deps: TandemDeps, ctx: ExtensionCommandContext): Pr
   ctx.ui.notify(lines.join("\n"), "info");
 }
 
-function logoutCommand(id: string | undefined, wanted: string | undefined, ctx: ExtensionCommandContext): void {
+function logoutCommand(deps: TandemDeps, id: string | undefined, wanted: string | undefined, ctx: ExtensionCommandContext): void {
   const connector = requireConnector(id, ctx);
   if (connector === undefined) return;
   const target = wanted ?? activeAccountId(connector.id);
@@ -399,6 +402,7 @@ function logoutCommand(id: string | undefined, wanted: string | undefined, ctx: 
     ctx.ui.notify(fmt.logoutNotFound(target ?? "(无)"), "warning");
     return;
   }
+  deps.scheduler.refreshStatus();
   ctx.ui.notify(fmt.logoutSuccess(connector.name), "info");
 }
 

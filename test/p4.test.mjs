@@ -205,3 +205,31 @@ test("format: 批次汇总口径（新签/已签/无活动/失败）", async () 
   assert.equal(fmt.statusText(2, 3, false), "签到 2/3");
   assert.equal(fmt.statusText(2, 3, true), "签到 2/3（进行中）");
 });
+
+test("scheduler: 加号/签到后 refreshStatus 让 footer 跟上账号数", async () => {
+  const { CheckinScheduler } = await import("../src/core/scheduler.ts");
+  const { saveAccount, removeAccount } = await import("../src/core/vault.ts");
+  const { setRecord, recordKey, beijingDay } = await import("../src/core/state.ts");
+  const fake = {
+    id: "sched-refresh", name: "Fake3", hosts: [], credentialMode: "mirror",
+    capabilities: { checkin: true },
+    discover: async () => ({ ok: true, value: [] }),
+    catalog: async () => ({ ok: true, value: [] }),
+    checkin: async () => ({ state: "already", message: "ok" }),
+    wire: { kind: "delegate", api: "openai-completions", baseUrl: () => "", authHeaders: () => ({}) },
+  };
+  const statuses = [];
+  const scheduler = new CheckinScheduler({
+    connectors: [fake], auto: false, quiet: true, recheck: false,
+    notify: () => {}, setStatus: (_k, t) => statuses.push(t),
+  });
+  saveAccount(fake.id, { accountId: "r1", label: "R1", accessToken: "t", source: "login", extra: {} });
+  scheduler.refreshStatus();
+  assert.equal(statuses.at(-1), "签到 0/1", "新加账号后 footer 应显示 0/1");
+  setRecord(recordKey(fake.id, "r1"), { day: beijingDay(), state: "already", message: "ok", at: Date.now() });
+  scheduler.refreshStatus();
+  assert.equal(statuses.at(-1), "签到 1/1", "签到记录落盘后 footer 应显示 1/1");
+  removeAccount(fake.id, "r1");
+  scheduler.refreshStatus();
+  assert.equal(statuses.at(-1), "", "删完账号后不占状态栏");
+});

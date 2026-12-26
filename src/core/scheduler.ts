@@ -172,6 +172,11 @@ export class CheckinScheduler {
     return statusText(this.todayDone(), this.todayTotal(), this.state.running);
   }
 
+  /** 账号或签到记录变化后立即刷新 footer（登录/导入/删号/手动签到后调用）。 */
+  refreshStatus(): void {
+    this.options.setStatus?.("tandem", this.summary());
+  }
+
   /** 今日已有结论的账号数（claimed/already/unavailable 都算，failed 不算）。 */
   private todayDone(): number {
     const day = beijingDay();
