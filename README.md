@@ -14,7 +14,9 @@
 | Qoder CN | 已移除（见下） | — | — |
 
 平台协议均按各客户端实测实现；Trae chat 网关可能返回 `4011 access_rejected`（路由级限流/策略拒绝，非实现问题），离线全链路自检已通过。
-**89 项测试**通过，类型检查 0 错误。
+状态栏在签到计数旁显示**当前 tandem 账号与积分剩余**（仅当会话选了 tandem 模型时；切换模型即时刷新，非 tandem 模型自动隐藏）。
+模型倍率以 `×1.38` 形式的 label 呈现，来源见下「各平台使用说明」。
+**115 项测试**通过，类型检查 0 错误。
 
 > **Qoder 已移除**：官方 PAT 需网页手动创建，客户端 `auth.v1.dat` 是加密二进制且缺少会话导出脚本，无法真实适配。P2 的实现（COSY 签名 / 双层 SSE / PAT→jobToken）已删除，内核的 `CustomWire` 契约保留给 P3 Trae 复用。需要时按 `docs/DESIGN.md` §16 的 P2 记录重新开发。
 
@@ -65,6 +67,74 @@ pi -e .
 `pi install` 为本地路径安装；`pi -e .` 为临时加载（不写配置）。
 
 长期加载并支持 `/reload` 热重载：在 `~/.pi/agent/settings.json` 的 `extensions` 里加本目录绝对路径。与 `pi install` 择一，不要同时配置；`/reload` 适用于 `extensions` 方式。
+
+## 各平台使用说明
+
+平台 id：`workbuddy`（国内）、`workbuddy-global`（国际）、`minimax-code`（可简写 `minimax`）、`trae`。
+**只有 WorkBuddy 支持平台内扫码登录**；MiniMax Code 与 Trae CN 只能从本机客户端只读导入登录态。
+
+| 平台 | 加账号的方式 | 多账号 | 共享轮换 | 模型倍率 label |
+| --- | --- | --- | --- | --- |
+| WorkBuddy（国内 / 国际） | `/tandem login <id>` 扫码、`/tandem import <id>` 桌面端导入、`/tandem key workbuddy` 提取 at-rest 密钥 | ✅ | — | `×1.38`，来自 `/v3/config` 的 `credits` |
+| MiniMax Code | 仅 `/tandem import minimax` | ❌（单账号，重导入替换旧槽位） | ✅ `/tandem share minimax on`（需同意） | 套餐接口返回倍率字段才标，否则不标 |
+| Trae CN | 仅 `/tandem import trae` | ✅（客户端只保留一个登录态，但 tandem vault 可存多个） | — | `×0.11` 等，来自客户端 `state.vscdb` 的 `features.consumption_rate` |
+
+### WorkBuddy（国内 / 国际）
+
+三种入口，按本机情况选：
+
+```bash
+/tandem login workbuddy
+/tandem login workbuddy-global
+/tandem import workbuddy
+/tandem key workbuddy
+```
+
+- `login`：浏览器/扫码 OAuth。登录链接先过域名白名单再打开；成功后自动拉目录、注册 provider。
+  资料优先读 `GET /v2/plugin/account`，旧 `/v2/plugin/login/account` 作回退，两端点都空时从 token 的 JWT 声明取身份。
+- `import`：只读桌面端凭据文件导入已有账号；多账号并存，用 `/tandem use workbuddy [account]` 切换。
+  凭据文件被加密时，导入会自动尝试一次 at-rest 密钥提取；仍失败就明确报「已加密、缺密钥」。
+- `key`：只从桌面端主程序提取 at-rest 密钥并写入自有目录（0600），也可设 `WORKBUDDY_AT_REST_KEY`
+  或 `WORKBUDDY_APP_EXECUTABLE` 指定可执行文件。密钥本身不产生账号，提取完再 `import` 或 `login`。
+
+国内与国际是两个独立平台 id、独立账号槽位；扫码登录会校验账号所属区域，登错入口会明确拒绝。
+
+### MiniMax Code
+
+```bash
+/tandem import minimax
+/tandem share minimax on
+/tandem share minimax off
+```
+
+- **只能 import**：客户端的明文凭据文件 + `~/.minimax/config.yaml` 模型目录，都只读；没有平台内登录入口，
+  `/tandem login minimax` 会明确提示不支持。
+- 单账号平台：凭据记录键在客户端重新登录后会变，所以 `import` 会替换旧槽位，避免留下永远用不上的旧账号。
+- 默认是 `mirror`（只读镜像，绝不自行续期）。第一次导入会询问是否开启 `shared-rotation`；
+  同意后与客户端共享轮换，Pi 可独立续期与自动签到。`share on` 需 UI 确认，`share off` 随时可关。
+- 目录里的倍率 label 只在 `commerce/get_membership_info` 返回倍率字段时标注；接口不返回就不标，绝不硬编营销页的倍数。
+
+### Trae CN
+
+```bash
+/tandem import trae
+/tandem use trae
+```
+
+- **只能 import**：从客户端 `storage.json` / `state.vscdb` 只读解密登录态（含 DeviceProof 密钥对续期）；
+  `/tandem login trae` 会明确提示不支持平台内登录。
+- 客户端自己只有一个登录态，但 tandem 的 vault 可以保存多个账号：每次 `import` 读取当前客户端登录的账号，
+  **不会清掉已有账号**；要加第二个账号，先在 Trae 客户端切换账号，再执行一次 `import trae`。
+  用 `/tandem use trae [account]` 在已导入的账号间切换。
+- 模型倍率 label 读客户端现役模型表的 `features.consumption_rate.data.rate`（折后倍率，`features` 为对象或内嵌 JSON 字符串都兼容），缺失则不标、保留默认思考档位 label。
+- `TRAE_STORAGE_DIR` 可覆盖客户端数据目录。续期结果只写 tandem 自有 vault，不改客户端文件。
+
+### 命令组合边界
+
+- `login <platform>` 只接受 WorkBuddy 系；`import <platform>` 要求平台声明 `discover`（目前四个平台都支持）。
+- `key` 只接受 `workbuddy` / `workbuddy-global`；`share <platform> on|off` 只接受 `minimax-code`。
+- `use <platform>` 没给账号参数且有 UI 时弹选择器；`logout` 的账号参数必须是精确 accountId（不支持前缀/标签）。
+- `checkin --all` 与无参等价；`models <platform>` 需要该平台已有账号。
 
 ## 命令
 
@@ -120,7 +190,7 @@ src/connectors/trae/         byteCrypto 解密、node:sqlite 目录、DeviceProo
 src/ui/commands.ts           /tandem 命令族
 src/ui/format.ts             所有 UI 文案与格式的唯一实现（见 docs/DESIGN.md §10.5）
 bin/                         无头 CLI（tandem.mjs + tandem.cmd）
-test/                        node --test：89 项（仅源码仓库，不进 npm 包）
+test/                        node --test：115 项（仅源码仓库，不进 npm 包）
 ```
 
 新增平台 = 新增 `src/connectors/<id>/` + 在 `src/core/registry.ts` 注册一行，内核不动。
@@ -137,7 +207,7 @@ pi remove  ./path/to/pi-tandem      # 移除
 ## 验证
 
 ```bash
-npm test                # node --test test/（80 项，不需要 Pi 宿主）
+npm test                # node --test test/（115 项，不需要 Pi 宿主）
 npm run typecheck       # 通过 npx 自动拉取 typescript@5
 npm run build           # 编译 dist/（发布前更新无头 CLI 的编译产物）
 npm run test:cli        # node bin/tandem.mjs status（不需要真实凭据）
@@ -155,4 +225,6 @@ npm run smoke           # pi -e . --list-models（需 Pi 宿主，不需真实�
 - **桌面端加密登录态**：支持 `/tandem key workbuddy` 从桌面端主程序提取 at-rest 密钥；也可设 `WORKBUDDY_AT_REST_KEY` 或写入 `<agent-dir>/tandem/workbuddy-at-rest-key`。导入时若发现加密字段且没有密钥，会自动尝试提取一次（不在启动路径上），仍失败才明确报「已加密、缺密钥」，可改用扫码登录。
 - **自动签到的边界**：扩展只在 Pi 进程内运行，靠 `session_start` 触发 + 跨北京零点补签；要覆盖「当天没启动 Pi」，用上面的无头入口挂系统调度器。
 - **Trae chat 网关风控**：部分账号对 `/api/agent/v3/llm_utils_chat` 会收到 HTTP 403 + `4011 access_rejected`（路由级限流/策略拒绝，成熟实现也标为 `soft_rate`）；签到与额度接口不受影响。代码已把它映射成 429 走正常重试。
-- 暂未做：模型探查、gzip 请求体压缩、MiniMax `independent` 模式（待实测 Q8）、MiniMax 订阅/会员面板、Trae 倍率注册表（`label` 装饰）。
+- 暂未做：模型探查、gzip 请求体压缩、MiniMax `independent` 模式（待实测 Q8）、MiniMax 订阅/会员面板。
+- **Trae 倍率来自本机 sqlite**，不是上游 `batch_get_detail_param` 注册表：客户端选择器展示的折后倍率已足够，
+  不额外拉 1.4MB 的线上注册表。

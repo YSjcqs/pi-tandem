@@ -11,6 +11,7 @@
 
 import { existsSync } from "node:fs";
 import type { CatalogEntry, Result, ThinkingLevel } from "../../core/types.ts";
+import { formatMultiplier } from "../../core/fields.ts";
 import { DEFAULT_FUNCTION, EFFORT_TO_LEVEL, FUNCTIONS, vscdbFile } from "./facts.ts";
 
 const LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
@@ -29,6 +30,27 @@ export interface RawModel {
   defaultEffort?: string;
   /** 整个字段缺失 = 不知道（null）；`support_thinking:false` = 明确不支持。 */
   reasoningConfigMissing: boolean;
+  /** `features.consumption_rate.data.rate`：客户端选择器展示的（折后）倍率，缺失 = 不知道。 */
+  multiplier?: number;
+}
+
+/** 客户端自己渲染的倍率：`features.consumption_rate.enable=true` 时 `data.rate`（已含活动折扣）。
+ *  现役 IDE 的 sqlite 里 `features` 可能是对象，也可能是内嵌 JSON 字符串（旧版/其他 edition）。 */
+export function multiplierOf(raw: unknown): number | undefined {
+  let features: unknown = raw;
+  if (typeof features === "string") {
+    try { features = JSON.parse(features) as unknown; } catch { return undefined; }
+  }
+  if (typeof features !== "object" || features === null || Array.isArray(features)) return undefined;
+  const consumption = (features as Record<string, unknown>)["consumption_rate"];
+  if (typeof consumption !== "object" || consumption === null || Array.isArray(consumption)) return undefined;
+  const entry = consumption as Record<string, unknown>;
+  if (entry["enable"] !== true) return undefined;
+  const data = entry["data"];
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
+  const rate = (data as Record<string, unknown>)["rate"];
+  const value = typeof rate === "string" && rate.trim() !== "" ? Number(rate) : rate;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function num(value: unknown): number | undefined {
@@ -72,6 +94,7 @@ export function parseGroup(raw: unknown, fn: string): RawModel[] {
       ...(num(entry["prompt_max_tokens"]) === undefined ? {} : { promptMaxTokens: num(entry["prompt_max_tokens"]) }),
       efforts,
       ...(defaultEffort === undefined ? {} : { defaultEffort }),
+      ...(multiplierOf(entry["features"]) === undefined ? {} : { multiplier: multiplierOf(entry["features"]) }),
       reasoningConfigMissing: reasoning === undefined,
     });
   }
@@ -128,7 +151,8 @@ export function toEntry(model: RawModel, minDevWindow: number): CatalogEntry {
     reasoning: declared.length > 0 || (model.reasoningConfigMissing && model.efforts.length > 0),
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
-    ...(model.defaultEffort === undefined ? {} : { label: model.defaultEffort }),
+    ...(model.multiplier === undefined ? {} : { label: formatMultiplier(model.multiplier) }),
+    ...(model.defaultEffort !== undefined && model.multiplier === undefined ? { label: model.defaultEffort } : {}),
     compat: { maxTokensField: "max_tokens" },
   };
 }

@@ -185,3 +185,20 @@
 **剩余（结构性，建议下次扩展前处理）**：A4 state 分区与 key 重复；E1 分层（UI 对 workbuddy 直接 import、业务码正则在接线层、CLI 另一套 doctor）；E2 `core/wire/` SSE 工具未抽出；C1 剩余散落文案（connector 登录进度、打分原因、bin help）；`provider.check.mjs` 需宿主 alias 故不作为 `node --test` 的一部分；G0-1 `tsconfig.json` 绝对路径按发布约定提交时再处理。
 
 **当前状态**：类型检查 0 错误；`node --test` **80 项**全过；provider 契约自检 7 项通过；`pi -e .` 冒烟正常；`npm pack --dry-run` 含 docs/NOTICE。
+
+## 0.1.5 多视角评审（状态栏 + 倍率 + 命令边界）
+
+四个独立 reviewer 并行评审：bugs-status（状态栏正确性与六个既有 bug 回归）、
+tests-commands（测试有效性、命令组合矩阵）、release-docs（文档/发布一致性）、
+perf-arch（架构/性能/安全）。**不重复已修项**，本轮按发现落地的最小修复：
+
+| 角度 | 主要发现 | 落地 |
+| --- | --- | --- |
+| release-docs | `dist/` 未随源码编译（CLI 拿旧内核）、CHANGELOG/版本号未补、DESIGN 旧测试数 | `npm run build` 提交编译产物、0.1.5 + CHANGELOG、文档数字统一 |
+| tests-commands | 命令测试依赖本机客户端状态、`import trae`/`import minimax` 断言可空转通过、假断言死变量、能力矩阵自己算一份 | 用 `withDiscover()` 注入确定凭据后精确断言账号集合与 active 指针；`capabilities.login` 与 `login()` 同源；补 `use` 前缀/标签、`logout` 精确 id、`checkin nope` 语义 |
+| perf-arch | Trae `features` 可能是 JSON 字符串、MiniMax 每次 catalog 放大请求且不校验业务码、format 反向依赖 ui | 兼容两种 `features` 形态；`businessOk` 判据 + 5 分钟缓存 + inflight 去重；`formatMultiplier` 下沉 `core/fields.ts` |
+| bugs-status | 账号池自动换号后状态栏不刷新（发布前必修 P1）、shutdown 不复位信息态、空串 setStatus 留空行 | `message_end` 检测 active 指针变化后 `refreshStatus()`；`stop()` 复位 model/info 并让在途积分失效；`""` 映射为 `undefined` |
+
+另修：积分明细缺字段时不再折算成 0（未知≠0），`checkin` 未知平台明确报错，
+`refreshStatus()` 移到 `syncCatalog()` 之后，Trae 倍率与默认档位 label 语义写入 README。
+最终 **115 项测试**通过、typecheck 0 错误、`npm pack --dry-run` 105 个文件（含新 `dist/connectors/minimax/multiplier.js`）。

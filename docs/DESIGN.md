@@ -411,7 +411,7 @@ MiniMax 的 refresh_token **单次使用、每次轮换**；两个并发 grant �
 | --- | --- | --- |
 | 命令面板 | `pi.registerCommand("tandem", …)`（单根命令 + 子命令参数，`getArgumentCompletions` 补全） | 用户输入 `/tandem …` |
 | 通知 | `ctx.ui.notify(text, type)`（`type`：`info` / `warning` / `error`） | 命令结果、聚合签到、失败提示 |
-| 状态栏 | `ctx.ui.setStatus("tandem", text)` | `session_start`、签到批次结束、跨日补签 |
+| 状态栏 | `ctx.ui.setStatus("tandem", text)` | `session_start`、`model_select`、签到批次结束、跨日补签、账号/积分变化 |
 | 确认框 | `ctx.ui.confirm(title, message)` | 开启共享轮换 |
 | 选择器 | `ctx.ui.select(title, options)` | `/tandem use` 不带参数时 |
 
@@ -437,7 +437,16 @@ tandem · 平台总览
 
 **② footer 状态（`ctx.ui.setStatus`）**
 
-`签到 <done>/<total>[（进行中）]`，`total === 0` 时返回空串不占状态栏。**批次开始、结束（含取消/异常/旧世代）、`stop()` 都必须刷新**，`running` 为 false 时不得残留「进行中」。
+`签到 <done>/<total>[（进行中）][ · <平台> · <账号名>[ · 积分 <余额>]]`。
+
+- 签到段：`total === 0` 时不显示（若账号段也没有则整串为空，不占状态栏）。
+- 账号段**只在当前会话模型是 tandem 已注册 provider 的模型时**出现：`session_start` 与 `model_select` 立即按
+  `bundles.has(model.provider)` 判定，切到非 tandem 模型立即隐藏，切回来立即重建。
+- 账号名取该平台活跃凭据（掩码标签），积分只读查询（每次模型或账号变化后各查一次）；查不到给 `积分 读不到`，绝不填 0。
+  账号增删/切号/签到/共享轮换开关后 `refreshStatus()` 重查积分（世代号挡住旧结果覆盖新模型）。
+- **批次开始、结束（含取消/异常/旧世代）、`stop()` 都必须刷新**，`running` 为 false 时不得残留「进行中」。
+- 倍率 label：WorkBuddy 来自 `/v3/config` 的 `credits`，Trae 来自客户端 `state.vscdb` 的
+  `features.consumption_rate.data.rate`，MiniMax 只在套餐接口返回倍率字段时标注；统一 `formatMultiplier()` 格式。
 
 **③ 自动签到通知（一条聚合消息，`info`；有失败 `warning`）**
 
@@ -721,7 +730,7 @@ tandem · 账号池
 | 2 | 未做 Trae 倍率注册表 | 只是 `label` 装饰；响应 1.4MB 且需分批/缓存/降级，成本远大于收益 |
 | 3 | 未做 MiniMax 会员面板 / `independent` 模式 | 前者字段各家不同；后者待 Q8 实测，属开放问题 |
 
-（当时状态：63 项测试通过；当前 80 项，见 §16 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
+（当时状态：63 项测试通过；当前 115 项，见 §16 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
 
 ### P4 追加：账号切换优先同类型模型
 
@@ -754,3 +763,32 @@ tandem · 账号池
 ### 收尾（P4 已完成）
 
 全部四期结束。剩余为可选打磨项与开放问题（见 §15.2），不再有分期任务。
+
+### 0.1.5：状态栏账号/积分、倍率 label、平台使用说明与回归强化
+
+用户要求：签到旁显示当前使用账号与积分剩余；切换模型后及时更新；非 tandem 账号模型不显示；
+针对本次出现的各种 bug 强化评审测试；命令各种组合的边界（如 `import trae` 不再清号后 `login trae`
+等）都要考虑；README 按各 agent 写使用说明；MiniMax / Trae 的倍率 label 一起做。
+
+落地：
+
+| 位置 | 改动 |
+| --- | --- |
+| `src/core/scheduler.ts` | `SchedulerOptions.statusInfo()` 注入只读账号/积分查询；`setModel()`、`refreshStatus()`、`reloadInfo()` 用 `infoGeneration` 世代号防止慢积分结果覆盖新模型；`summary()` 把 `StatusInfo` 传给 `statusText` |
+| `index.ts` | `session_start` / `model_select` 按 `bundles.has(model.provider)` 判定是否为 tandem 模型；`statusInfo()` 从活跃凭据取掩码账号名并查积分，失败只让积分读不到、账号段不消失 |
+| `src/ui/format.ts` | `statusText(done,total,running,info?)` 追加账号段；`formatMultiplier()` 成为三个平台倍率 label 的唯一格式 |
+| `src/core/types.ts` | `StatusInfo`（account + 可选 usage） |
+| `src/ui/commands.ts` | `use` / `share` 补 `refreshStatus()`（切号、共享轮换开关后立即刷新） |
+| `src/connectors/workbuddy/catalog.ts` | 倍率 label 改用 `formatMultiplier()` |
+| `src/connectors/trae/catalog.ts` | 从客户端 `state.vscdb` 的 `features.consumption_rate.data.rate` 读折后倍率，进 `label`；缺失则不标、保留原默认档位 label |
+| `src/connectors/minimax/multiplier.ts` | 从 `commerce/get_membership_info` 递归（≤3 层）找数值型 `*multiplier*|*multiple*|*times*` 字段；接口不返回就不标，绝不硬编营销页倍数 |
+| `src/connectors/minimax/index.ts` | `catalog()` 在目录成功后合并套餐倍率 label，失败不影响目录 |
+
+**倍率事实来源**：WorkBuddy `/v3/config` 的 `credits`（`x1.38` 形态）；Trae 客户端现役模型表
+`features.consumption_rate.data.rate`（实测 `0.11`，已含活动折扣，优先于线上注册表）；
+MiniMax 套餐接口（实测当前账号应答里没有任何倍率字段，所以不标）。三者统一 `×1.38` / `×0.11` 格式。
+
+**回归强化**：`test/status.test.mjs`（6 项：非 tandem 模型隐藏、切换即时、加号/签到/删号/切号后计数与积分刷新、
+慢积分竞态、读不到积分不填 0、查询抛错不炸状态栏）、`test/commands.test.mjs`（9 项：能力矩阵、
+`login trae`/`login minimax` 拒绝、导入/使用/签到/共享/密钥/登出/目录/补全的组合边界），
+加上倍率与既有回归，**115 项测试**通过、类型检查 0 错误。

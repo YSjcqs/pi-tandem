@@ -175,12 +175,17 @@ function balanceOfUserResource(data) {
     if (!Array.isArray(accounts))
         return undefined;
     let remaining = 0;
+    let readable = false;
     for (const entry of accounts) {
         if (!isPlainObject(entry))
             continue;
-        remaining += packageRemain(entry);
+        const value = packageRemain(entry);
+        if (value > 0 || Object.keys(entry).some((key) => /CapacityRemain/u.test(key)))
+            readable = true;
+        remaining += value;
     }
-    return remaining;
+    // 有条目但没有任何「剩余」字段 = 上游没给数，不能把空明细折算成 0
+    return readable ? remaining : undefined;
 }
 function balanceOfEnterprise(data) {
     const wrapper = isPlainObject(data["Data"]) ? data["Data"] : data;

@@ -8,10 +8,12 @@
  * 两种模式都**不会**在 mirror 下自行续期：那会轮换掉客户端手里的单次 refresh token。
  */
 import { getPref, setPref } from "../../core/state.js";
+import { formatMultiplier } from "../../core/fields.js";
 import { checkin, fetchCredits } from "./billing.js";
 import { fetchCatalog } from "./catalog.js";
 import { discoverClient } from "./discover.js";
 import { HOSTS, SHARE_ENV, SHARE_PREF } from "./facts.js";
+import { fetchMultiplier } from "./multiplier.js";
 import { refreshClientCredential } from "./refresh.js";
 import { minimaxWire } from "./wire.js";
 /** 共享轮换状态：环境变量 > 偏好设置；都没设 = 未决定（按 mirror 处理）。 */
@@ -52,8 +54,19 @@ export function createMinimaxConnector() {
         shareRotationState: () => shareState(),
         discover: async () => discoverClient(),
         refresh: (_credential, signal) => refreshClientCredential(signal),
-        // 目录来自本机 config.yaml，不需要凭据
-        catalog: async () => fetchCatalog(),
+        // 目录来自本机 config.yaml；倍率来自只读套餐接口，读不到就不标（目录不受影响）
+        catalog: async (credential, signal) => {
+            const result = fetchCatalog();
+            if (!result.ok)
+                return result;
+            const multiplier = await fetchMultiplier(credential, signal);
+            if (multiplier === undefined)
+                return result;
+            return {
+                ok: true,
+                value: result.value.map((entry) => ({ ...entry, label: formatMultiplier(multiplier) })),
+            };
+        },
         checkin: (credential, signal) => checkin(credential, signal),
         usage: (credential, signal) => fetchCredits(credential, signal),
         wire: minimaxWire,

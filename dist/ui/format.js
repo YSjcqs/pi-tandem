@@ -9,6 +9,7 @@
  *   · 所有给人看的文本过一遍 `scrub()`；
  *   · 未知 ≠ 0：读不到的字段给原因，不填 0。
  */
+import { formatMultiplier } from "../core/fields.js";
 import { displayLabel, scrub } from "../core/secrets.js";
 // —— 数值 ——
 /** token 数按 k 取整：`1000000 → 1000k`。 */
@@ -19,10 +20,8 @@ export function formatTokens(tokens) {
 export function formatCredits(value) {
     return (Math.round(value * 100) / 100).toString();
 }
-/** 倍率固定两位小数：`×1.38`。 */
-export function formatMultiplier(value) {
-    return `×${value.toFixed(2)}`;
-}
+/** 倍率格式的唯一实现下沉在 core/fields.ts（connector 与 UI 共用），这里重导出保持单一入口。 */
+export { formatMultiplier };
 // —— 账号与签到状态 ——
 export function accountName(label, accountId) {
     return displayLabel(label, accountId);
@@ -71,9 +70,19 @@ export function overviewSummaryLine(summary) {
     return `签到：${summary}`;
 }
 // —— 状态栏（footer） ——
-/** 没有可签到的账号时返回空串（不占状态栏）。 */
-export function statusText(done, total, running) {
-    return total === 0 ? "" : `签到 ${done}/${total}${running ? "（进行中）" : ""}`;
+/**
+ * footer 的一句话。三段可独立存在：签到计数、当前账号、积分。
+ * 非 tandem 模型不传 info，账号段整体不显示；读不到积分只显示「积分 读不到」，绝不填 0。
+ */
+export function statusText(done, total, running, info) {
+    const checkin = total === 0 ? "" : `签到 ${done}/${total}${running ? "（进行中）" : ""}`;
+    if (info === undefined)
+        return checkin;
+    const credits = info.usage === undefined
+        ? " · 积分 读不到"
+        : ` · ${creditsText(info.usage) ?? "积分 读不到"}`;
+    const tail = `${scrub(info.account)}${credits}`;
+    return checkin === "" ? tail : `${checkin} · ${tail}`;
 }
 /** 汇总用的今日计数（不带「进行中」后缀）。 */
 export function statusCountText(done, total) {

@@ -7,6 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import type { CatalogEntry, Result, ThinkingLevel } from "../../core/types.ts";
+
 import { configFile } from "./facts.ts";
 
 const EFFORT_LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];

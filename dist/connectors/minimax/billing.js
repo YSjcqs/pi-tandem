@@ -128,10 +128,13 @@ export async function fetchCredits(credential, signal) {
     let remaining = 0;
     let granted = 0;
     let consumed = 0;
+    let readable = false;
     let expireAtMs;
     for (const row of rows) {
         if (!isPlainObject(row))
             continue;
+        if (row["remaining_amount"] !== undefined)
+            readable = true;
         remaining += Number(row["remaining_amount"] ?? 0) || 0;
         granted += Number(row["granted_amount"] ?? 0) || 0;
         consumed += Number(row["consumed_amount"] ?? 0) || 0;
@@ -139,6 +142,8 @@ export async function fetchCredits(credential, signal) {
         if (typeof expiry === "number" && (expireAtMs === undefined || expiry < expireAtMs))
             expireAtMs = expiry;
     }
+    if (!readable)
+        return { unit: "积分", reason: "上游积分明细里没有剩余额度字段" };
     return {
         unit: "积分",
         balance: round2(remaining),

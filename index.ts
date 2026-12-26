@@ -15,11 +15,12 @@ import { readJsonObject } from "./src/core/jsonfile.ts";
 import { agentDir } from "./src/core/paths.ts";
 import { createConnectorProvider, type ConnectorProvider } from "./src/core/provider.ts";
 import { dropStaleOAuthCredentials } from "./src/core/pi-auth.ts";
+import { displayLabel } from "./src/core/secrets.ts";
 import type { PoolOutcome } from "./src/core/failover.ts";
 import { CONNECTORS } from "./src/core/registry.ts";
 import { CheckinScheduler } from "./src/core/scheduler.ts";
-import type { Connector } from "./src/core/types.ts";
-import { listAccounts } from "./src/core/vault.ts";
+import type { Connector, StatusInfo } from "./src/core/types.ts";
+import { listAccounts, activeAccount, activeAccountId } from "./src/core/vault.ts";
 import { registerTandemCommand } from "./src/ui/commands.ts";
 
 interface Config {
@@ -93,6 +94,30 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
   await Promise.allSettled(configured.map((connector) => syncCatalog(connector)));
 
   let current: ExtensionContext | undefined;
+  /** 状态栏右侧：当前使用账号（掩码） + 积分（只在会话用 tandem 模型时显示）。 */
+  const statusInfo = async (model?: { id: string; provider: string }): Promise<StatusInfo | undefined> => {
+    const selected = model ?? current?.model;
+    if (selected === undefined || !bundles.has(selected.provider)) return undefined;
+    const connector = CONNECTORS.find((entry) => entry.id === selected.provider);
+    if (connector === undefined) return undefined;
+    let credential;
+    try {
+      // 状态栏是只读展示：不续期、不触发账号池换号（selectCredential 有副作用）
+      credential = activeAccount(connector.id);
+    } catch {
+      return undefined;
+    }
+    if (credential === undefined) return undefined;
+    const account = `${connector.name} · ${displayLabel(credential.label, credential.accountId)}`;
+    if (connector.usage === undefined) return { account };
+    try {
+      return { account, usage: await connector.usage(credential) };
+    } catch {
+      // 积分查询失败不该让账号段消失，只是积分读不到
+      return { account };
+    }
+  };
+
   const scheduler = new CheckinScheduler({
     connectors: CONNECTORS,
     auto: config.checkinAuto,
@@ -102,23 +127,30 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
       if (current === undefined) console.log(`[tandem] ${message}`);
       else current.ui.notify(message, type);
     },
-    setStatus: (key, text) => current?.ui.setStatus(key, text),
+    setStatus: (key, text) => current?.ui.setStatus(key, text === "" ? undefined : text),
+    statusInfo,
   });
 
   pi.on("session_start", async (_event, ctx) => {
     current = ctx;
     // 会话模型是换号时「同类型模型优先」的依据
     if (ctx.model !== undefined) recordCurrentModel(ctx.model.id, ctx.model.provider);
+    scheduler.setModel(ctx.model !== undefined && bundles.has(ctx.model.provider) ? ctx.model : undefined);
     scheduler.start(ctx.signal);
   });
 
   pi.on("session_shutdown", async () => {
     scheduler.stop();
+    scheduler.setModel(undefined);
+    current?.ui.setStatus("tandem", undefined);
     current = undefined;
   });
 
-  pi.on("model_select", async (event) => {
-    recordCurrentModel(event.model.id, event.model.provider);
+  pi.on("model_select", async (event, ctx) => {
+    const model = event.model as { id: string; provider: string };
+    recordCurrentModel(model.id, model.provider);
+    scheduler.setModel(model.provider !== undefined && bundles.has(model.provider) ? model : undefined);
+    if (ctx !== undefined) current = ctx;
   });
 
   /**
@@ -143,6 +175,9 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
     else if (/14003|model.?busy|负载高/u.test(text)) outcome = "model_busy";
     else if (message.stopReason === "error") outcome = "unknown";
     recordPoolOutcome(connectorId, accountId, outcome);
+    // 账号池自动换号会改 vault 的 active 指针；只在真的换了时重查状态栏，避免每回合多一次积分请求
+    if (["auth", "quota", "rate_limited", "model_busy"].includes(outcome)
+      && activeAccountId(connectorId) !== accountId) scheduler.refreshStatus();
   });
 
   registerTandemCommand(pi, { scheduler, ensureProvider, syncCatalog });

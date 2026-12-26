@@ -10,10 +10,12 @@
 
 import { getPref, setPref } from "../../core/state.ts";
 import type { Connector } from "../../core/types.ts";
+import { formatMultiplier } from "../../core/fields.ts";
 import { checkin, fetchCredits } from "./billing.ts";
 import { fetchCatalog } from "./catalog.ts";
 import { discoverClient } from "./discover.ts";
 import { HOSTS, SHARE_ENV, SHARE_PREF } from "./facts.ts";
+import { fetchMultiplier } from "./multiplier.ts";
 import { refreshClientCredential } from "./refresh.ts";
 import { minimaxWire } from "./wire.ts";
 
@@ -54,8 +56,17 @@ export function createMinimaxConnector(): Connector {
     shareRotationState: () => shareState(),
     discover: async () => discoverClient(),
     refresh: (_credential, signal) => refreshClientCredential(signal),
-    // 目录来自本机 config.yaml，不需要凭据
-    catalog: async () => fetchCatalog(),
+    // 目录来自本机 config.yaml；倍率来自只读套餐接口，读不到就不标（目录不受影响）
+    catalog: async (credential, signal) => {
+      const result = fetchCatalog();
+      if (!result.ok) return result;
+      const multiplier = await fetchMultiplier(credential, signal);
+      if (multiplier === undefined) return result;
+      return {
+        ok: true,
+        value: result.value.map((entry) => ({ ...entry, label: formatMultiplier(multiplier) })),
+      };
+    },
     checkin: (credential, signal) => checkin(credential, signal),
     usage: (credential, signal) => fetchCredits(credential, signal),
     wire: minimaxWire,

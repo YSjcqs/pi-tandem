@@ -54,6 +54,12 @@ export interface UsageSnapshot {
   detail?: Record<string, unknown>;
 }
 
+/** 状态栏右侧「当前账号 + 积分」的一段；只描述一个 tandem 平台。 */
+export interface StatusInfo {
+  account: string;
+  usage?: UsageSnapshot;
+}
+
 export type Result<T> =
   | { ok: true; value: T }
   | { ok: false; reason: string; fatal?: boolean; retryable?: boolean };

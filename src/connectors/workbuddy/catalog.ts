@@ -8,6 +8,7 @@
 import { envelopeData, intOf, isPlainObject, strOf } from "../../core/fields.ts";
 import { requestJson } from "../../core/http.ts";
 import type { CatalogEntry, Credential, Result, ThinkingLevel } from "../../core/types.ts";
+import { formatMultiplier } from "../../core/fields.ts";
 import { CONFIG_PATH, HOSTS, MODELS_CATALOG_PATH, PRODUCT_UA, chatBase, originReferer, regionOf, str } from "./facts.ts";
 
 /** 上游声明的思考档位（pi 键空间的子集，`off` 不作为线上值）。 */
@@ -93,7 +94,7 @@ export function projectConfig(config: Record<string, unknown>): CatalogEntry[] {
       reasoning: efforts.length > 0 || defaultEffort !== undefined,
       cost: { ...ZERO_COST },
       ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
-      ...(multiplier === undefined ? {} : { label: `×${multiplier.toFixed(2)}` }),
+      ...(multiplier === undefined ? {} : { label: formatMultiplier(multiplier) }),
       ...(Object.keys(samplingParams).length > 0 ? { samplingParams } : {}),
       compat: {
         supportsDeveloperRole: false,

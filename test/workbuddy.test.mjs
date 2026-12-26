@@ -393,3 +393,18 @@ test("oauth 登录: 令牌不是 JWT 且资料全空时明确报错，不用空�
     globalThis.fetch = original;
   }
 });
+
+test("billing: 资源包条目缺剩余字段时给原因，不把空明细折成 0", async () => {
+  const { fetchCredits } = await import("../src/connectors/workbuddy/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    code: 0, data: { Accounts: [{ PackageType: "x" }] },
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const usage = await fetchCredits({ accountId: "a", label: "A", accessToken: "t", source: "login", extra: {} });
+    assert.equal(usage.balance, undefined);
+    assert.match(usage.reason ?? "", /没有资源包明细/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

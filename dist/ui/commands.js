@@ -180,7 +180,7 @@ async function loginCommand(pi, deps, id, ctx) {
     const connector = requireConnector(id, ctx);
     if (connector === undefined)
         return;
-    if (connector.login === undefined) {
+    if (connector.login === undefined || connector.capabilities.login !== true) {
         ctx.ui.notify(fmt.notSupported("平台内登录", connector.name), "warning");
         return;
     }
@@ -283,6 +283,7 @@ async function useCommand(deps, id, wanted, ctx) {
     }
     setActive(connector.id, found.accountId);
     await deps.syncCatalog(connector, ctx.signal);
+    deps.scheduler.refreshStatus();
     ctx.ui.notify(fmt.switchSuccess(connector.name, found.label, found.accountId), "info");
 }
 async function checkinCommand(deps, id, ctx) {
@@ -292,6 +293,13 @@ async function checkinCommand(deps, id, ctx) {
     if (connectors.length === 0) {
         ctx.ui.notify(fmt.unknownPlatform(id ?? "", connectorIds()), "warning");
         return;
+    }
+    if (id !== undefined && id !== "--all") {
+        const connector = findConnector(id);
+        if (connector === undefined) {
+            ctx.ui.notify(fmt.unknownPlatform(id, connectorIds()), "warning");
+            return;
+        }
     }
     const lines = [];
     for (const connector of connectors) {
@@ -391,4 +399,5 @@ async function shareCommand(deps, id, mode, ctx) {
     connector.setShareRotation(want);
     ctx.ui.notify(want ? fmt.shareEnabled(connector.name) : fmt.shareDisabled(connector.name), "info");
     await deps.syncCatalog(connector, ctx.signal);
+    deps.scheduler.refreshStatus();
 }

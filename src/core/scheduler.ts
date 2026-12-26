@@ -10,7 +10,7 @@ import { freshCredential } from "./credentials.ts";
 import { beijingDay, getRecord, nextBeijingMidnight, recordKey } from "./state.ts";
 import { listAccounts } from "./vault.ts";
 import { autoCheckinFailureLine, autoCheckinNothing, autoCheckinReport, statusCountText, statusText } from "../ui/format.ts";
-import type { CheckinOutcome, Connector, Credential } from "./types.ts";
+import type { CheckinOutcome, Connector, Credential, StatusInfo } from "./types.ts";
 
 export interface SchedulerOptions {
   connectors: readonly Connector[];
@@ -19,6 +19,8 @@ export interface SchedulerOptions {
   recheck: boolean;
   notify(message: string, type?: "info" | "warning" | "error"): void;
   setStatus?(key: string, text: string | undefined): void;
+  /** 当前会话模型所属平台（tandem 平台 id）；非 tandem 模型给 undefined。 */
+  statusInfo?(model?: { id: string; provider: string }): Promise<StatusInfo | undefined>;
 }
 
 interface Task {
@@ -37,6 +39,12 @@ export class CheckinScheduler {
   private generation = 0;
   /** 所有在途批次（含被 stop 取消的旧世代），whenIdle 等它们全部结束。 */
   private readonly runs = new Set<Promise<void>>();
+  /** 当前会话模型（非 tandem 模型为 undefined）；由 session_start / model_select 设置。 */
+  private model: { id: string; provider: string } | undefined;
+  /** 状态栏右侧的账号/积分段，异步查积分后回填。 */
+  private info: StatusInfo | undefined;
+  private infoKey = "";
+  private infoGeneration = 0;
 
   readonly state = { running: false, lastSummary: "", lastDay: "", pending: 0, failures: 0 };
 
@@ -47,7 +55,8 @@ export class CheckinScheduler {
   /** session_start：立即异步跑一次，并挂跨日补签 timer。 */
   start(signal?: AbortSignal): void {
     if (!this.options.auto) return;
-    this.stop();
+    // 只回收签到批次，不清 model/info：session_start 刚用 setModel 设过模型
+    this.cancelBatch();
     this.generation += 1;
     const generation = this.generation;
     this.controller = new AbortController();
@@ -65,14 +74,24 @@ export class CheckinScheduler {
     this.runs.add(run);
     void run.finally(() => this.runs.delete(run));
   }
-  /** session_shutdown：取消在途请求与 timer，不留后台资源。 */
-  stop(): void {
-    this.generation += 1;
+  /** 回收在途批次与 timer（不含状态栏信息态）。 */
+  private cancelBatch(): void {
     this.controller?.abort();
     this.controller = undefined;
     this.state.running = false;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+  }
+
+  /** session_shutdown：取消在途请求与 timer，不留后台资源。 */
+  stop(): void {
+    this.generation += 1;
+    // 让在途积分查询失效：世代号 + 清空模型/账号段
+    this.infoGeneration += 1;
+    this.model = undefined;
+    this.info = undefined;
+    this.infoKey = "";
+    this.cancelBatch();
     this.options.setStatus?.("tandem", this.summary());
   }
 
@@ -169,11 +188,45 @@ export class CheckinScheduler {
 
   /** 给 footer 的一句话；没有可签到的账号时返回空串（不占状态栏）。 */
   summary(): string {
-    return statusText(this.todayDone(), this.todayTotal(), this.state.running);
+    return statusText(this.todayDone(), this.todayTotal(), this.state.running, this.info);
   }
 
   /** 账号或签到记录变化后立即刷新 footer（登录/导入/删号/手动签到后调用）。 */
   refreshStatus(): void {
+    if (this.model !== undefined && this.options.statusInfo !== undefined) {
+      // 账号增删/切号/签到后积分可能变了，重查一次；世代号保证只有最后一次结果生效
+      this.infoGeneration += 1;
+      void this.reloadInfo(this.model, this.infoGeneration);
+    } else if (this.infoKey !== "") {
+      this.infoKey = "";
+      this.info = undefined;
+    }
+    this.options.setStatus?.("tandem", this.summary());
+  }
+
+  /** 会话模型变了：立即清空旧账号段并重查；没有账号/非 tandem 模型时立即隐藏。 */
+  setModel(model: { id: string; provider: string } | undefined): void {
+    this.model = model;
+    this.info = undefined;
+    this.infoKey = model === undefined ? "" : `${model.provider}:${model.id}`;
+    this.infoGeneration += 1;
+    this.options.setStatus?.("tandem", this.summary());
+    if (model !== undefined && this.options.statusInfo !== undefined) void this.reloadInfo(model, this.infoGeneration);
+  }
+
+  /** 查积分时的并发纪律：只让最后一次结果写状态栏，出错/取消不弹通知。 */
+  private async reloadInfo(model: { id: string; provider: string }, generation?: number): Promise<void> {
+    const gen = generation ?? this.infoGeneration;
+    const status = this.options.statusInfo;
+    if (status === undefined) return;
+    let next: StatusInfo | undefined;
+    try {
+      next = await status(model);
+    } catch {
+      return;
+    }
+    if (gen !== this.infoGeneration || this.infoKey !== `${model.provider}:${model.id}`) return;
+    this.info = next;
     this.options.setStatus?.("tandem", this.summary());
   }
 

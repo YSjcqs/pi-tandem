@@ -281,3 +281,27 @@ test("connector: 能力声明与 custom wire", () => {
   assert.equal(c.capabilities.login, undefined, "只能从本机客户端只读导入");
   assert.equal(c.capabilities.multiAccount, true, "Trae 客户端只有一个登录态，但 vault 可存多个账号");
 });
+
+test("catalog: 客户端 features 里的倍率进 label，缺失不编、Max 档让位给倍率", async () => {
+  const { multiplierOf, parseGroup, toEntry } = await import("../src/connectors/trae/catalog.ts");
+  assert.equal(multiplierOf({ consumption_rate: { enable: true, data: { rate: 0.11 } } }), 0.11);
+  assert.equal(multiplierOf({ consumption_rate: { enable: false, data: { rate: 0.11 } } }), undefined, "disable 的不算");
+  assert.equal(multiplierOf({ consumption_rate: { enable: true, data: { rate: "0.22" } } }), 0.22, "字符串数值也认");
+  assert.equal(multiplierOf({ consumption_rate: { enable: true, data: { rate: 0 } } }), undefined);
+  assert.equal(multiplierOf(undefined), undefined);
+
+  const raw = [{
+    name: "m1", display_name: "M1", is_preset: true,
+    features: { consumption_rate: { enable: true, data: { rate: 0.11 } } },
+    reasoning_effort_config: { default_level: "high", options: ["light", "high"] },
+    context_window_tokens: { max: 200000 }, max_tokens: 32768,
+  }, {
+    name: "m2", display_name: "M2", is_preset: true,
+    reasoning_effort_config: { default_level: "light" },
+  }];
+  const parsed = parseGroup(raw, "solo_agent");
+  assert.equal(parsed[0].multiplier, 0.11);
+  assert.equal(parsed[1].multiplier, undefined);
+  assert.equal(toEntry(parsed[0], 200000).label, "×0.11", "倍率优先于默认档位当 label");
+  assert.equal(toEntry(parsed[1], 200000).label, "light", "没倍率时保留原默认档位 label");
+});

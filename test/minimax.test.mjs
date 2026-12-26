@@ -205,3 +205,97 @@ test("connector: 共享轮换默认关闭（mirror），开关后变 shared-rota
   assert.equal(connector.credentialMode, "shared-rotation");
   delete process.env.TANDEM_MINIMAX_SHARE;
 });
+
+test("multiplier: 只在套餐接口返回倍率字段时给目录打 label", async () => {
+  const { multiplierOf, fetchMultiplier } = await import("../src/connectors/minimax/multiplier.ts");
+  assert.equal(multiplierOf({ current_usage_multiplier: 12 }, 0), 12);
+  assert.equal(multiplierOf({ nested: { a: { times: 3 } } }, 0), 3);
+  assert.equal(multiplierOf({ nested: { a: { b: { c: { multiplier: 5 } } } } }, 0), undefined, "超过三层不猜");
+  assert.equal(multiplierOf({ multiplier: 0 }), undefined, "0 不是倍率");
+  assert.equal(multiplierOf({ multiplier: -3 }), undefined);
+  assert.equal(multiplierOf({ multiplier: "12" }), undefined, "字符串不猜数值");
+
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ base_resp: { status_code: 0 }, usage_multiplier: 3 }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+  try {
+    const value = await fetchMultiplier({ accountId: "a", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(value, 3);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("multiplier: 目录反复刷新时按账号缓存，不重复打套餐接口", async () => {
+  const { fetchMultiplier } = await import("../src/connectors/minimax/multiplier.ts");
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ base_resp: { status_code: 0 }, usage_multiplier: 3 }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const cred = { accountId: "cache-account", label: "A", accessToken: "t", source: "import", extra: {} };
+    assert.equal(await fetchMultiplier(cred), 3);
+    assert.equal(await fetchMultiplier(cred), 3);
+    assert.equal(calls, 1, "同一账号 5 分钟内只查一次");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("multiplier: HTTP 200 但业务码非 0 时绝不用错误信封里的数值字段", async () => {
+  const { fetchMultiplier } = await import("../src/connectors/minimax/multiplier.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ base_resp: { status_code: 1001 }, retry_times: 5 }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+  try {
+    assert.equal(await fetchMultiplier({ accountId: "bad-biz", label: "A", accessToken: "t", source: "import", extra: {} }), undefined);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("connector.catalog: 套餐倍率打进每个模型的 label，且请求落在白名单内", async () => {
+  const { createMinimaxConnector } = await import("../src/connectors/minimax/index.ts");
+  const { MEMBERSHIP_PATH } = await import("../src/connectors/minimax/multiplier.ts");
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method, auth: init?.headers?.Authorization });
+    return new Response(JSON.stringify({ base_resp: { status_code: 0 }, usage_multiplier: 12 }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const connector = createMinimaxConnector();
+    const result = await connector.catalog({ accountId: "catalog-multiplier", label: "A", accessToken: "tk", source: "import", extra: {} });
+    assert.equal(result.ok, true);
+    assert.ok(result.ok && result.value.length > 0);
+    assert.ok(result.ok && result.value.every((e) => e.label === "×12.00"), "所有模型统一倍率格式");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, MEMBERSHIP_PATH);
+    assert.equal(calls[0].method, "POST");
+    assert.equal(calls[0].auth, "Bearer tk");
+    assert.ok(MEMBERSHIP_PATH.startsWith("https://agent.minimax.cn/"), "matrix 面必须在 HOSTS 白名单内");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: 积分明细缺剩余字段时给原因，不把空明细折成 0", async () => {
+  const { fetchCredits } = await import("../src/connectors/minimax/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    base_resp: { status_code: 0 }, details: [{ foo: "bar" }],
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const usage = await fetchCredits({ accountId: "a", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(usage.balance, undefined);
+    assert.match(usage.reason ?? "", /没有剩余额度字段/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

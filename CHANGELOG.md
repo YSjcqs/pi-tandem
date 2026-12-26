@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.5
+
+- Footer: show the active tandem account and remaining credits next to the check-in
+  counter, but only while the session model belongs to a registered tandem provider.
+  Model switches refresh immediately; account/credit queries are generation-guarded
+  so a slow result cannot overwrite a newer model.
+- Refresh the footer after add/remove/switch account, manual check-in and share toggle;
+  credits that cannot be read show "积分 读不到" instead of 0.
+- Model multiplier labels for all three platforms, unified via formatMultiplier:
+  WorkBuddy /v3/config credits, Trae client sqlite features.consumption_rate,
+  MiniMax membership API (only when the API actually publishes a multiplier field).
+  MiniMax multiplier queries are cached per account for 5 minutes.
+- README: per-platform usage guide (WorkBuddy login/import/key, MiniMax and Trae
+  import-only, multi-account and share-rotation boundaries, command combination limits).
+- 115 tests, including new status/footer regressions, command-boundary matrix and
+  multiplier tests; review findings (dist build, docs counts, unused import) fixed.
+
 ## 0.1.4
 
 - Fix: Trae CN 改为多账号：`/tandem import trae` 不再清掉已有账号（Trae 客户端自身只有一个

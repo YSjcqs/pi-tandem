@@ -31,6 +31,11 @@ export function boolOf(source: Record<string, unknown>, ...keys: string[]): bool
   return false;
 }
 
+/** 倍率固定两位小数：`×1.38`。平台无关的纯数值格式，UI 与 connector 共用。 */
+export function formatMultiplier(value: number): string {
+  return `×${value.toFixed(2)}`;
+}
+
 /** 时间戳统一成毫秒：秒级与毫秒级历史上都出现过。 */
 export function expiryToMs(value: unknown): number {
   const raw = typeof value === "string" ? Number(value) : value;
