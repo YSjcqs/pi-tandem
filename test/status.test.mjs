@@ -164,9 +164,7 @@ test("footer: session_shutdown 清空账号段并让在途积分查询失效", a
 });
 
 test("footer: session_start 的 start() 不能清掉刚设的模型", async () => {
-  const { connector, scheduler, last } = harness({
-    statusInfo: async () => ({ account: "A", usage: { unit: "积分", balance: 9 } }),
-  });
+  const { connector } = harness();
   saveAccount(connector.id, { accountId: "s2", label: "A", accessToken: "t", source: "login", extra: {} });
   // 用 auto:true 的 scheduler 才能走 start()
   const statuses = [];
@@ -177,8 +175,11 @@ test("footer: session_start 的 start() 不能清掉刚设的模型", async () =
     statusInfo: async () => ({ account: "A", usage: { unit: "积分", balance: 9 } }),
   });
   s.setModel({ id: "m", provider: "wb" });
-  s.start();
   await tick();
-  assert.match(statuses.at(-1) ?? "", /A · 积分 9/, "start() 的批次回收不能清掉账号段");
+  const before = s.summary();
+  assert.match(before, /A · 积分 9/u);
+  s.start();
+  await s.whenIdle();
+  assert.match(s.summary(), /A · 积分 9/, "start() 的批次回收不能清掉账号段");
   s.stop();
 });

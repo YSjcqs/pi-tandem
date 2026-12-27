@@ -2,15 +2,17 @@
  * pi-tandem —— 把本机其他 AI 客户端已登录的账号桥接进 Pi：
  * 统一凭据管理、每日自动签到、在 Pi 里直接用这些平台的模型会话。
  *
- * 这里是接线层。工厂是 async 的：Pi 会等它跑完再继续启动，所以「有凭据的平台」
- * 可以在启动时拉一次目录，让模型在启动选型与 `pi --list-models` 里就可用
- * （Pi 自己的启动刷新是离线阶段，不会替我们联网）。不启动任何后台资源。
+ * 这里是接线层。工厂是 async 的（Pi 会等它跑完），但**不在工厂里联网**：
+ * provider 用自有目录快照即时填充模型，联网刷新交给官方 `refreshModels`
+ * （交互式启动后台、/model、/login、pi update --models）与命令路径的 `syncCatalog`。
+ * 不启动任何后台资源。
  */
 
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { writeCatalogSnapshot } from "./src/core/catalog-cache.ts";
 import { activeCredential, recordCurrentModel, recordPoolOutcome } from "./src/core/credentials.ts";
+import { configBool } from "./src/core/fields.ts";
 import { readJsonObject } from "./src/core/jsonfile.ts";
 import { agentDir } from "./src/core/paths.ts";
 import { createConnectorProvider, type ConnectorProvider } from "./src/core/provider.ts";
@@ -39,19 +41,10 @@ function readConfig(): Config {
     ? (section as Record<string, unknown>)
     : {};
   const env = process.env;
-  const bool = (value: unknown, fallback: boolean): boolean => {
-    if (typeof value === "boolean") return value;
-    if (typeof value === "string") {
-      const lowered = value.trim().toLowerCase();
-      if (["1", "true", "on", "yes"].includes(lowered)) return true;
-      if (["0", "false", "off", "no"].includes(lowered)) return false;
-    }
-    return fallback;
-  };
   return {
-    checkinAuto: bool(env["TANDEM_CHECKIN_AUTO"] ?? custom["checkinAuto"], true),
-    checkinQuiet: bool(env["TANDEM_CHECKIN_QUIET"] ?? custom["checkinQuiet"], false),
-    checkinRecheck: bool(env["TANDEM_CHECKIN_RECHECK"] ?? custom["checkinRecheck"], true),
+    checkinAuto: configBool(env["TANDEM_CHECKIN_AUTO"] ?? custom["checkinAuto"], true),
+    checkinQuiet: configBool(env["TANDEM_CHECKIN_QUIET"] ?? custom["checkinQuiet"], false),
+    checkinRecheck: configBool(env["TANDEM_CHECKIN_RECHECK"] ?? custom["checkinRecheck"], true),
   };
 }
 
@@ -91,9 +84,10 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
 
   const configured = CONNECTORS.filter((connector) => listAccounts(connector.id).length > 0);
   for (const connector of configured) ensureProvider(connector);
-  // 启动不等网络：provider 已用自有快照填充模型，目录刷新放后台（各平台独立超时，失败保留快照）。
-  // Pi 会 await 这个 async 工厂，所以这里绝不能 await 任何联网动作。
-  void Promise.allSettled(configured.map((connector) => syncCatalog(connector, AbortSignal.timeout(STARTUP_CATALOG_TIMEOUT_MS))));
+  // 不在工厂里自己拉目录：provider 已用自有快照填充模型，官方 refreshModels 会在
+  // 交互式启动后台（15s 上限）/ /model / /login / pi update --models 时联网刷新并 publish，
+  // 自带 generation 检查。自己再 syncCatalog 一次是重复劳动且会并发争同一个 publish generation。
+  // 但命令路径（登录/导入/切号/共享轮换）仍用 syncCatalog 立即让目录生效，不必等 Pi 的刷新周期。
 
   let current: ExtensionContext | undefined;
   /** 状态栏右侧：当前使用账号（掩码） + 积分（只在会话用 tandem 模型时显示）。 */

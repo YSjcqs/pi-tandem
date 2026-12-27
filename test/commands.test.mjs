@@ -211,13 +211,18 @@ test("checkin 未知平台：不能当成「没有可签到的账号」蒙混过
   assert.match(r.lastNotice().text, /未知平台/u, "未知平台要明确报错，不是静默当成零账号");
 });
 
-test("status 总览：未登录的平台不出现在列表里", async () => {
-  // workbuddy-global 从未 saveAccount，应完全不出现
+test("status 总览：只列有账号的平台", async () => {
+  const wb = findConnector("workbuddy");
+  const global = findConnector("workbuddy-global");
+  saveAccount(wb.id, cred("statusonly01", "Solo"));
   const r = await run("status");
   const text = r.notices.map((n) => n.text).join("\n");
   assert.match(text, /tandem · 平台总览/u);
-  assert.doesNotMatch(text, /WorkBuddy AI \(Global\)/u, "未登录平台不显示");
+  assert.match(text, /WorkBuddy \(CN\)/u, "已登录平台必须出现");
+  assert.match(text, /S\*\*o/u, "账号行必须出现");
+  assert.doesNotMatch(text, new RegExp(global.name.replace(/[()]/g, "\\$&"), "u"), "未登录平台不显示");
   assert.doesNotMatch(text, /未登录（/u);
+  assert.ok(text.split("\n").length >= 2, "不能只剩一个 header");
 });
 
 test("补全：use / logout 的账号位只给前 6 位，不需要完整 accountId", async () => {
@@ -230,4 +235,18 @@ test("补全：use / logout 的账号位只给前 6 位，不需要完整 accoun
   assert.ok(items.some((i) => /A\*\*\*e/u.test(i.label)), "label 用掩码显示名");
   const useItems = argumentCompletions("use trae ");
   assert.ok(useItems !== null && useItems.some((i) => i.value === "use trae abcdef"));
+});
+
+test("use / logout 也接受 status 显示的掩码标签名", async () => {
+  const trae = findConnector("trae");
+  saveAccount(trae.id, cred("mask1234567890", "ZebraUnique"));
+  const { maskLabel } = await import("../src/core/secrets.ts");
+  const masked = maskLabel("ZebraUnique");
+  let r = await run(`use trae ${masked}`);
+  assert.match(r.lastNotice().text, /已切换/u, `应能解析掩码标签 ${masked}`);
+  const { displayLabel } = await import("../src/core/secrets.ts");
+  const shown = displayLabel("ZebraUnique", "mask1234567890");
+  r = await run(`logout trae ${shown}`);
+  assert.match(r.lastNotice().text, /已从 tandem 移除/u, `应能解析含空格的完整显示名 ${shown}`);
+  assert.equal(listAccounts(trae.id).some((a) => a.accountId === "mask1234567890"), false);
 });

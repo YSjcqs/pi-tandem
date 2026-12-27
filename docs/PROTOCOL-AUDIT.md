@@ -28,20 +28,25 @@
 3. **同一网关不同用途**：WorkBuddy 签到状态、积分、续期都走 `billingWithFallback`，
    401 的通用文案曾让「签到失败」看起来像「计费接口挂了」。
 
-## 2. 我们与参考实现的判断差异（本轮之前）
+## 2. 我们与参考实现的判断差异（状态：已修 / 仍缺 / 有意不做）
 
-| 上游信号 | 参考实现 | 我们（本轮之前） | 后果 |
+「版本」列标出落地版本；「仍缺」是评审后确认的开放项，见 §5。
+
+| 上游信号 / 能力 | 参考实现 | 我们 | 状态 |
 | --- | --- | --- | --- |
-| WorkBuddy 401 | `unauthorized` → 先续期一次 → `expired` **当天终态**，提示重登 | `fatal` 被编排层拍平成普通 `failed`，`retryable` 未被消费 | 每次启动重打 + 重复警告 |
-| WorkBuddy `10001`（个人号/国际版/企业号三种语义） | 归一为 `already`/`unsupported`，企业号发请求前短路 | 完全未识别，落 `failed` 每天重试 | 注定 400 的 claim 每天重复 |
-| WorkBuddy `code!==0` | `retryable:false` → 当天终态 | 同样 `retryable:false` 但仍入队 | 语义在编排层失效 |
-| Trae 401/4014/1001 | `authentication` 分类，需刷新/替换凭据 | 普通 `failed` | 旧账号快照每天 4014 |
-| Trae 9004 | 本地请求构造错误（缺 deviceId 直接不发 claim） | `failed` 落盘重复 | 同类噪音 |
-| Trae 9095/9074 | 机器级/账号级终态，9074 换设备号有限重试 | 9095→already、9074→unavailable | 方向一致，粒度不同 |
-| MiniMax `days[].status` | 只认 1 可领、3 已领 | 同样只认 1/3（0.1.7 才加 2） | 客户端「签到得 400」时 tandem 报「无可领取」 |
-| MiniMax claim | 只判 `status_code===0`，不看 `claim_result` | 同 | 一致；重复 claim 幂等 |
-| 终态失败 | `retryable` 决定**是否落盘**，落盘即当天不再入队 | `setRecord` 无条件覆盖，只看 `state` | 反复请求/反复通知 |
-| 批内退避 | `retries:2` + 递增 sleep；另有 30s→30min 退避尾巴 | 无退避、无次数上限 | 启动瞬间的网络尖峰 |
+| WorkBuddy 401 | `unauthorized` → 先续期一次 → `expired` 当天终态 | 401 文案改为「登录态失效需重登」+ `retryable:false` 落终态，去重通知 | ✅ 0.1.8/0.1.10（**仍缺**：401 前先续期一次，见 §5） |
+| WorkBuddy `10001` 三语义 / 企业号短路 | 按文案归一 `already`/`unsupported`，企业号发请求前短路 | 同文案分流 + 企业号短路 | ✅ 0.1.11 |
+| WorkBuddy `code!==0` | `retryable:false` → 当天终态 | `isTerminalFailure()` + `CheckinRecord.terminal` | ✅ 0.1.8 |
+| Trae 401/4014/1001 | `authentication` 分类 | 鉴权类终态 + 可执行「重新 import trae」提示 | ✅ 0.1.10 |
+| Trae `9004` | 参考说「缺 deviceId 请求构造错误」；社区多实现说「已签到」（**冲突**） | 缺 deviceId 本地短路（0.1.11）；9004 不硬编语义 | ⚠ 仍缺：真机复测 |
+| Trae `did_checked_in` | 设备级，**禁止**据此跳过 claim | 只认 `checked_in`（账号级） | ✅ 0.1.11 |
+| Trae 9095 / 9074 | 机器级停止整批 / 换设备号有限重试 | 9095→already、9074→unavailable（账号级） | ⚠ 仍缺：机器级语义 |
+| MiniMax `days[].status` | 参考只认 1 可领、3 已领 | 1/2 可领、3 已领（社区 `dsh-checkin-all` 佐证 status 2 → +400） | ✅ 0.1.7（**领先参考**） |
+| Trae 额度成功无 `code` | 社区 `LocalCheckin.kt` 记载同样的 `optInt("code",-1)` bug | 按 `usage_summary` 判成功 | ✅ 0.1.6 |
+| 终态失败 | `retryable` 决定是否落盘 | `terminal` + 通知去重（日/平台/账号/原因）+ force 显式重试 | ✅ 0.1.8 |
+| 批内退避 | `retries:2` + 递增 sleep、30s→30min 退避尾巴 | 并发 3 + 整批 60s 上限，无逐账号退避 | ⚠ 仍缺 |
+| MiniMax 多账号 | 参考亦无账号池 | 明确不做（generation 同步会冲突） | ✅ 有意不做 |
+| 启动期目录刷新 | 官方 `refreshModels` 联网阶段（15s 上限、generation 检查） | 收敛到官方 `refreshModels`，删除重复的工厂 `syncCatalog` | ✅ 0.1.11 |
 
 ## 3. 为什么没有提早发现
 
@@ -51,9 +56,10 @@
    `dsh-connect-trae/account-pool-run.ts` 的 `9095/9074`、`variants-*.js` 的 `10001` 三语义）。
 2. **测试用的是自造 fixture，不是上游真实响应形状**：
    `status 2`、额度成功无 `code`、冒号版 sqlite key、HTML 401、4014 都是真机上才出现的。
-   fixture 与实现「一致地错」，所以 123 项测试全绿也拦不住。
-3. **失败链路缺少端到端守护**：现有测试钉住单次 `checkinAccount` 的幂等与 `runPool` 并发，
-   没有「第二次启动不再重打/不再重复通知」的跨批次断言。
+   fixture 与实现「一致地错」，所以当时的 123 项测试全绿也拦不住。
+3. **失败链路缺少端到端守护**（0.1.8 起已补）：当时只钉住单次 `checkinAccount` 的幂等与
+   `runPool` 并发，没有「第二次启动不再重打/不再重复通知」的跨批次断言；
+   现在 `test/p4.test.mjs` 分别守护调度器终态不重打、同因失败只通知一次、force 显式重试。
 4. **凭据与账号的时空错配没被建模**：Trae 客户端单登录态、tandem vault 多快照；
    客户端切号后旧快照 token 失效是必然，但设计里没有「快照属于某次客户端登录」的概念，
    于是 4014 被当成普通失败而不是「需要重新 import」。
@@ -66,24 +72,37 @@
   「北京日 + 平台 + 账号 + 原因」去重通知，只发一次；成功或有新失败才通知。
 - `src/ui/commands.ts`：`/tandem status` 不再列出未登录平台。
 - 失败文案按调用场景区分（签到状态查询 / 签到请求 / 积分查询 / 续期）。
-- 新守护测试：终态失败不重打、force 可重试、同因失败只通知一次、总览隐藏未登录平台。
+- 0.1.9：`use`/`logout` 共用账号解析（前 6 位/标签/掩码显示名，含空格还原）、账号位补全只给前 6 位。
+- 0.1.10：401 正确归因 + Trae 重导入提示 + README「快照会过期」。
+- 0.1.11（本轮评审）：WorkBuddy `10001` 三语义与企业号短路、Trae `did_checked_in`/缺 deviceId、
+  启动目录刷新收敛到官方 `refreshModels`、掩码显示名参数还原、`configBool` 抽到 core、测试守护补强。
+- 新守护测试：终态失败不重打、force 可重试、同因失败只通知一次、总览隐藏未登录平台、
+  掩码显示名含空格、10001 分流、did_checked_in 不挡 claim。
 
 ## 5. 仍存在的已知差异（未做，按成本排序）
 
-- WorkBuddy `10001` 三语义与企业号短路：需要真实企业号/国际版凭据实测，暂不硬编。
-- Trae 9074 换设备号有限重试、9004 本地短路：需要多设备号凭据实测。
-- WorkBuddy 批内退避 / Origin-Referer-UA 头补齐：属抗 WAF 打磨，不影响正确性。
+1. **WorkBuddy 401 前先续期一次**：`pi-workbuddy/runner.ts` 在判 `expired` 前调 `keeper.renew()`。
+   我们 `credentialMode:"mirror"` 在 `needsRefresh()` 里一律禁止续期，会把「可续期的过期 token」
+   误判为当天终态。需要按平台区分 mirror 语义，且不能破坏 MiniMax 单账号轮换纪律。
+2. **Trae 机器级 9095 / 9074 与 9004 真机语义**：社区实现互相冲突（9095/9074 到底该停整批还是换设备号；
+   9004 是「已签到」还是「缺参数」）。当前只做账号级归一，没有真机凭据前不硬编。
+3. **逐账号批内退避**：参考有 `retries:2` + 递增 sleep、30s→30min 尾巴；我们只有并发 3 + 整批 60s。
+   这是健壮性缺口，不是「抗 WAF 打磨」。
+4. **mirror 平台续期为死代码**：`needsRefresh()` 对 mirror 一律 false，Trae 的 DeviceProof 续期
+   实现（`refreshTraeToken`）在自动路径上从未触发；参考 `dsh-connect-trae` 把续期放在热路径。
+   与第 1 项一并处理。
+5. **WorkBuddy Origin/Referer/UA 头补齐**：0.1.10 实测完整头集对账号级 401 无效（§6），属打磨。
 - MiniMax 多账号：参考实现亦无；改成多账号会破坏 generation 同步，**明确不做**（见 README）。
 
 ## 6. 0.1.10 实测补充：401 类失败的正确归因
 
-用户反馈 `64f00e` 显示「签到状态查询接口不可用（http 401，可能是网关/WAF 拦截）」，
+用户反馈某 WorkBuddy 账号显示「签到状态查询接口不可用（http 401，可能是网关/WAF 拦截）」，
 但该账号今天应该已签到。真机逐项排除：
 
 - 两个基址 × 三条 billing 路径全部 http 401（HTML，APISIX）；
 - 参考实现的 `balanced` 完整头集（Origin/Referer/UA/X-Requested-With/X-CodeBuddy-Request/
   Accept-Language）同样 401，排除「头形状/WAF」；
-- token JWT 未过期（`exp` 远大于当前），`iss` 与同域成功的 `b7b0ed` 一致，排除「跨域 token」；
+- token JWT 未过期（`exp` 远大于当前），`iss` 与同域成功的另一个账号一致，排除「跨域 token」；
 - 两个账号 uid/uin 不同，是不同上游账号，排除「同账号被挤掉会话」。
 
 **结论：这是该账号在计费网关侧的凭据失效，需重新登录该账号**，不是实现缺陷。
@@ -94,3 +113,59 @@ Trae 侧同类核查：客户端当前登录态的 token 与 vault 里**两个**
 即客户端重新登录过，旧快照全部失效（`code 1001` / `4014`）。这是只读镜像模式的固有边界：
 客户端切号或重登后必须重新 `import trae`。失败文案追加可执行的重导入提示并标记 terminal，
 README「各平台使用说明」补了「快照会过期」一节。
+
+## 7. 官方文档与 pi-ai 实现依据（网络调研）
+
+一手来源：`https://docs.earendil.com/pi/latest/{extensions,custom-provider,models,providers,cli}.md`
+与 npm 官方 tarball `@earendil-works/pi-{coding-agent,ai}@1.11.0/1.12.0`（含 `dist/*.d.ts`/`.js`、
+`sourcesContent` source map、`CHANGELOG.md`）。1.11 与 1.12 的 docs 逐字节一致，
+1.12.0 changelog 仅 2 Changed + 2 Fixed，provider/footer/events 语义零变更。
+
+- `custom-provider#supply-and-refresh-models`：目录来自 live service 时用 `refreshModels`，
+  **把 `context.signal` 传给阻塞 I/O**；`context.publish({update})` 同步替换内存模型；
+  「remote catalog can retain a snapshot for offline startup」。
+- `extensions#piregisterprovidername-config`：工厂里的注册排队到 runner 初始化后应用；
+  运行时注册立即生效。`refreshModels` 由 Pi 在 model refresh 时调用，传 canonical
+  credential/stored/network/signal context。
+- `extensions#async-factory-functions`：官方**允许** async 工厂 await 目录请求
+  （有完整 `await fetch(...)` 范例），但明确「模型会在运行时变化就实现 `refreshModels`」。
+  所以 0.1.7 把工厂改成不等网络是我们的启动延迟纪律，**不是官方禁令**。
+- pi-ai `dist/models.js` 的刷新算法：offline 阶段先恢复 `context.stored`（`allowNetwork:false`）
+  → `apiKey.resolve()` 把门 → network 阶段 → generation-checked `publishProviderModels()`；
+  单个 provider 的错误不 reject 整体，失败保留上一份目录。
+- `auth/types.d.ts`：`check()` 必须 side-effect-free（1.11.0 修复 #11692），`resolve()` 才有副作用。
+  我们 `check` 用 `activeCredential(refresh:false)`、`resolve` 用 `refresh:true`，与官方分工一致。
+- 交互式启动的联网刷新由 `interactive-mode.js` 的 `refreshModelCatalogs` 后台触发
+  （15s 超时、`void` 不阻塞 UI）；`/model`、`/login`、`pi update --models` 也会触发。
+  `pi --list-models` / `pi -p` 只走离线快照 + checkAuth 可用性过滤。
+- `extensions#widgets-status-and-footer`：`setStatus(key, undefined)` 清除；
+  `model_select` 官方建议「update UI elements (status bars, footers)」；
+  `session_start` 里重建内存状态。没有官方命名的「状态栏异步刷新模式」，但官方示例
+  `examples/extensions/status-line.ts` 就是 session_start 初始化 + 事件驱动更新；
+  `footer-data-provider.js` 自己用 `refreshInFlight` + 500ms 防抖做异步刷新。
+
+**落地**：0.1.11 删除工厂里重复的 `syncCatalog`（会与官方后台刷新并发争同一个
+`publish` generation），收敛到官方 `refreshModels`；命令路径的 `syncCatalog` 保留用于
+登录/导入/切号后立即生效。
+
+## 8. 社区/开源实现佐证（网络调研）
+
+方法：`web_search`/`fetch_content` 在子代理里不可用，改用 GitHub REST API +
+`git clone --depth 1` 12 个活跃公开签到仓库，本地 grep 出带行号的一手代码。
+完整 URL 索引与 pinned SHA 见评审报告 `web-community.md`。
+
+| 结论 | 外部佐证 |
+| --- | --- |
+| MiniMax `status 2` = 今日可领、claim 得 +400 | `AIcivilization/dsh-checkin-all/lib/signin.js:9,32` + 真机复盘 `docs/minimax-signin-400-2026-11-26.md:92-94` |
+| Trae 额度成功响应无 `code`，`optInt("code",-1)` 会误判 | `SigninHub/.../LocalCheckin.kt:626-633` 描述同一个 bug 与同一个修法（缺 code = 成功） |
+| `1406010011 invalid timezone_id` | `Minatoxiaohu/.../minimax_signin.py:33` |
+| MiniMax generation 同步 / 单次轮换 refresh token / 锁内重读 | `AIcivilization/.../credentials.js`（完整实现 + 0600/0700 锁），并记载一次凭据清空事故 |
+| `1001`/`4014` = 鉴权失败需重走 OAuth | `LocalCheckin.kt:72-82`、`TraeWorkAssistant/.../trae_checkin.rs:203-220` |
+| 凭据快照失效需重新绑定/重走 OAuth | 三个仓库的 `bind --force` / 重新同步 auth.json |
+| **冲突：9004** | 本协议审计说「本地请求构造错误」，≥3 个社区实现说「今天已签到」→ 不硬编，留真机复测 |
+| **冲突：9074 / 9095** | 官方枚举名 vs「限流换设备号」vs「风控禁 12-24h 不要换号」；设备维度归属不一致 |
+| **冲突：额度余额口径** | 按 pack 求和 `max(credits_limit-credits_amount,0)` vs `usage_summary.total_amount-consumed_amount` |
+| **反例：HTML 401** | `buddy.js:22` 归因于缺特殊请求头，与 §6 的「账号级网关凭据失效」结论相反（我们实测完整头集仍 401，但保留此分歧） |
+| 只有本机实测、无外部佐证 | §6 的逐账号排除过程、两个快照 token 不一致、`retryable/terminal/force` 状态机 |
+
+社区源码是第三方逆向，有版本/日期局限；上述佐证用于印证协议事实，不替代官方文档。

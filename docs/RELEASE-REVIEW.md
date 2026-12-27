@@ -50,9 +50,9 @@
 
 **最终状态**：类型检查 0 错误、`npm test` 82 项全过、`npm run build` 成功、`npm pack` 96 文件、npm 全局安装后 shim 实测可用、provider 契约自检 7 项通过。四份 review 的阻塞项均已处理，**达到有条件可发布**（完成 checklist 即可发布）。
 
-## 独立 Pi 环境实机验证（F:\Agent\pi-dev，Pi 1.12.0）
+## 独立 Pi 环境实机验证（隔离 agent 目录，Pi 1.12.0）
 
-用 `pi-dev.cmd`（`PI_CODING_AGENT_DIR=F:\Agent\pi-dev\agent` 的独立环境）验证安装：
+用隔离启动脚本（`PI_CODING_AGENT_DIR` 指向独立 agent 目录）验证安装：
 
 | 项 | 结果 |
 | --- | --- |
@@ -74,7 +74,7 @@
 - 发布后 registry 匿名查询短暂 404 属 Cloudflare 缓存（`max-age=300`），缓存过期后 `npm view` / `npm pack @ysjcqs/pi-tandem` 正常。
 - pi.dev gallery：按 `keywords:pi-package` 自动发现，无需提交；npm 搜索索引与 gallery 有刷新延迟。
 
-### npm 安装实测（F:\Agent\pi-dev，Pi 1.12.0）
+### npm 安装实测（隔离 agent 目录，Pi 1.12.0）
 
 `pi install npm:@ysjcqs/pi-tandem` 成功，settings.json 的 packages 写入 `npm:@ysjcqs/pi-tandem`；移除本地路径安装后单独验证：
 

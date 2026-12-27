@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.11
+
+Multi-angle review (protocol-diff against all 5 connect/ references, correctness,
+tests/release, official Pi docs + npm tarballs, and community sign-in repos) and fixes:
+
+- Startup catalog refresh converged to the official refreshModels network phase;
+  removed the duplicate factory syncCatalog that competed for the same publish
+  generation. Command-path syncCatalog remains for immediate effect.
+- WorkBuddy: code 10001 now splits into already / unavailable by message, and
+  enterprise accounts short-circuit before any request.
+- Trae: did_checked_in is device-level and no longer blocks an account's claim;
+  missing x-device-id short-circuits with an actionable re-import hint.
+- use/logout accept the masked display name including spaces; configBool moved to
+  core/fields.ts so the test asserts the real implementation.
+- Test hardening: terminal failures not re-hit by scheduler, dedup for non-terminal
+  repeats, status overview lists only configured platforms, 10001 / did_checked_in,
+  masked-name resolution, completion-to-command end-to-end.
+- Docs: PROTOCOL-AUDIT.md rewritten with fixed/open/intentional states plus official
+  (§7) and community (§8) evidence; DESIGN.md drift fixed; local-machine traces
+  removed from published docs.
+- 131 tests.
+
 ## 0.1.10
 
 - Fix: WorkBuddy HTML 401 now says the account's login state expired and needs a

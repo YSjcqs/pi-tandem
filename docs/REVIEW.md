@@ -208,8 +208,8 @@ perf-arch（架构/性能/安全）。**不重复已修项**，本轮按发现�
 用户截图反馈：Trae 模型从 `/model` 消失并报 `Could not refresh trae; showing cached models.`，
 以及状态栏多个账号显示「积分 读不到」。逐一按真实数据核查：
 
-1. `state.vscdb` 里同时有 `4087331851865226_...`（下划线，旧 uid）、
-   `4087331851865226:...` 与 `727225757607818:...`（冒号，当前 uid）。
+1. `state.vscdb` 里同时有 `<旧 uid>_...`（下划线，旧 uid）、
+   `<旧 uid>:...` 与 `<当前 uid>:...`（冒号，当前 uid）。
    之前 active 账号是旧 uid 所以能读到下划线版；切到新账号后只剩冒号版 → catalog 失败 →
    `refreshModels` 抛错。修：当前 uid 的两种精确 key 都试，不退化成 LIKE。
 2. 额度接口成功响应**没有 code 字段**（只有 `usage_summary`），旧 `businessCode() !== 0` 判据
@@ -238,3 +238,23 @@ perf-arch（架构/性能/安全）。**不重复已修项**，本轮按发现�
   按调用场景区分后不再误导。
 
 121 项测试通过、typecheck 0 错误。
+
+## 0.1.11 多视角评审（含 connect 实现差异 + 官方/社区网络调研）
+
+五个并行子代理：protocol-diff（对照 connect/ 下 5 个参考实现）、correctness、tests-release、
+web-official（Pi 官方文档 + 1.11/1.12 npm tarball）、web-community（12 个公开签到仓库 clone）。
+
+按发现落地：
+- 官方：`refreshModels` 联网阶段由交互式启动后台触发（15s、generation 检查），
+  工厂里再 syncCatalog 是重复劳动且争同一个 publish generation → 删除，收敛到单一入口。
+- 参考实现已解决、我们缺的：WorkBuddy 10001 三语义与企业号短路；Trae
+  `did_checked_in` 是设备级不能挡账号 claim、缺 deviceId 本地短路；
+  收敛为 §5 开放项：401 前先续期一次、机器级 9095/9074、逐账号批内退避、mirror 续期死代码。
+- 测试守护补强（删掉实现分支测试仍绿的 5 处）、掩码显示名含空格还原、`configBool` 抽 core、
+  DESIGN 文案漂移、发布 docs 里的本机路径与账号指纹泛化。
+- 社区一手佐证：`status 2=可领`、额度成功无 code 的同一个 `optInt("code",-1)` bug、
+  1406010011、generation 同步/单次轮换 token；并记录 9004/9074/9095/额度口径的社区冲突与
+  HTML 401 归因反例，不硬编。
+
+详见 `docs/PROTOCOL-AUDIT.md` §2（已修/仍缺/有意不做）、§7（官方依据）、§8（社区佐证）。
+131 项测试通过、typecheck 0 错误。

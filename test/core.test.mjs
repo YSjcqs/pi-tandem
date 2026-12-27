@@ -214,21 +214,14 @@ test("http: 白名单对 URL 混淆的负向对照", async () => {
   assert.equal(hostAllowed("not a url", hosts), false);
 });
 
-test("config: 环境变量字符串 bool 生效", async () => {
-  // readConfig 是 index.ts 内部函数，通过实际配置解析逻辑的等价断言钉住字符串形式
-  const bool = (value, fallback) => {
-    if (typeof value === "boolean") return value;
-    if (typeof value === "string") {
-      const lowered = value.trim().toLowerCase();
-      if (["1", "true", "on", "yes"].includes(lowered)) return true;
-      if (["0", "false", "off", "no"].includes(lowered)) return false;
-    }
-    return fallback;
-  };
-  assert.equal(bool("false", true), false, "TANDEM_CHECKIN_AUTO=false 必须生效");
-  assert.equal(bool("true", false), true);
-  assert.equal(bool("ON", false), true);
-  assert.equal(bool("garbage", true), true);
+test("config: 环境变量字符串 bool 生效（直接测 index.ts 使用的实现）", async () => {
+  const { configBool } = await import("../src/core/fields.ts");
+  assert.equal(configBool("false", true), false, "TANDEM_CHECKIN_AUTO=false 必须生效");
+  assert.equal(configBool("true", false), true);
+  assert.equal(configBool("ON", false), true);
+  assert.equal(configBool("garbage", true), true);
+  assert.equal(configBool(true, false), true);
+  assert.equal(configBool(undefined, false), false);
 });
 
 test("pi-auth: 清理 auth.json 里旧同 id 实现的 oauth 凭据（不碰 api_key 与其它 provider）", async () => {

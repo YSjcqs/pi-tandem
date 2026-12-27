@@ -269,9 +269,35 @@ test("checkin: 401 类终态失败当天不再自动重试、通知只发一次"
     notify: (text) => notices.push(text), setStatus: () => {},
   });
   // 相同失败连跑两批：第一批发警告，第二批不再发
-  setRecord(recordKey(connector.id, "t1"), { day: beijingDay(), state: "failed", message: authFailure.reason, at: Date.now() });
+  // 带 terminal 的当天记录：调度器必须跳过，既不发通知也不重打接口
+  setRecord(recordKey(connector.id, "t1"), { day: beijingDay(), state: "failed", message: authFailure.reason, at: Date.now(), terminal: true });
+  const callsBefore = calls;
   await scheduler.runOnce();
   await scheduler.runOnce();
-  assert.equal(notices.length, 1, "同一天同一失败只通知一次");
-  assert.match(notices[0], /签到状态查询失败（http 401）/u);
+  assert.equal(notices.length, 0, "终态失败不该再发通知");
+  assert.equal(calls, callsBefore, "调度器路径上终态失败不再重打接口");
+});
+
+test("checkin: 同因重复失败通知去重（非终态）", async () => {
+  const { CheckinScheduler } = await import("../src/core/scheduler.ts");
+  const { saveAccount } = await import("../src/core/vault.ts");
+  const { setRecord, recordKey, beijingDay } = await import("../src/core/state.ts");
+  let calls = 0;
+  const connector = {
+    id: "dedup", name: "Dedup", hosts: [], credentialMode: "mirror",
+    capabilities: { checkin: true },
+    checkin: async () => { calls += 1; return { state: "failed", reason: "网络错误", retryable: true }; },
+    wire: { api: "openai-completions", baseUrl: () => "", authHeaders: () => ({}) },
+  };
+  saveAccount(connector.id, { accountId: "d1", label: "A", accessToken: "t", source: "login", extra: {} });
+  const notices = [];
+  const scheduler = new CheckinScheduler({
+    connectors: [connector], auto: false, quiet: false, recheck: false,
+    notify: (text) => notices.push(text), setStatus: () => {},
+  });
+  setRecord(recordKey(connector.id, "d1"), { day: beijingDay(), state: "failed", message: "网络错误", at: Date.now() });
+  await scheduler.runOnce();
+  await scheduler.runOnce();
+  assert.equal(calls, 2, "非终态失败仍允许重试");
+  assert.equal(notices.length, 1, "但同一原因只通知一次");
 });

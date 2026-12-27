@@ -381,3 +381,44 @@ test("billing: 鉴权类失败给可执行的重导入提示并标记终态", as
     globalThis.fetch = original;
   }
 });
+
+test("billing: did_checked_in 是设备级，不能据此跳过账号的 claim", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push(String(url));
+    if (String(url).includes("checkin_credits/status")) {
+      return new Response(JSON.stringify({ code: 0, checked_in: false, did_checked_in: true, enable: true, credits: 150 }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ code: 0, credits: 150 }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
+    assert.equal(o.state, "claimed", "设备级已签不能挡住账号级 claim");
+    assert.equal(calls.some((u) => u.includes("checkin_credits/claim")), true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: 缺 x-device-id 本地短路并提示重导入", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ code: 0, checked_in: false, enable: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(o.state, "failed");
+    assert.match(o.reason ?? "", /重新 \/tandem import trae/u);
+    assert.equal(o.terminal, true);
+    assert.equal(calls, 1, "不发注定 9004 的 claim");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

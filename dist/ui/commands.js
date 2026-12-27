@@ -5,6 +5,7 @@
  */
 import { checkinAccount } from "../core/checkin.js";
 import { activeCredential, freshCredential, lastRefreshError, needsRefresh } from "../core/credentials.js";
+import { displayLabel, maskLabel } from "../core/secrets.js";
 import { hostAllowed } from "../core/http.js";
 import { CONNECTORS, connectorIds, findConnector } from "../core/registry.js";
 import { beijingDay, getRecord, recordKey } from "../core/state.js";
@@ -46,7 +47,8 @@ async function dispatch(pi, deps, sub, rest, ctx) {
         case "import":
             return importCommand(deps, rest[0], ctx);
         case "use":
-            return useCommand(deps, rest[0], rest[1], ctx);
+            // 掩码显示名形如「A***e · abc123」含空格，账号参数要按整段还原
+            return useCommand(deps, rest[0], rest.length > 1 ? rest.slice(1).join(" ") : undefined, ctx);
         case "checkin":
             return checkinCommand(deps, rest[0], ctx);
         case "models":
@@ -54,7 +56,7 @@ async function dispatch(pi, deps, sub, rest, ctx) {
         case "doctor":
             return doctorCommand(deps, ctx);
         case "logout":
-            return logoutCommand(deps, rest[0], rest[1], ctx);
+            return logoutCommand(deps, rest[0], rest.length > 1 ? rest.slice(1).join(" ") : undefined, ctx);
         case "share":
             return shareCommand(deps, rest[0], rest[1], ctx);
         case "key":
@@ -254,14 +256,18 @@ async function importCommand(deps, id, ctx) {
         }
     }
 }
-/** use / logout 共用的账号解析：精确 id > 唯一前缀 > 标签。歧义时不猜（返回 undefined）。 */
+/** use / logout 共用的账号解析：精确 id > 唯一前缀 > 原始标签 / status 里的掩码显示名。歧义时不猜。 */
 function resolveAccount(accounts, wanted) {
     if (wanted === undefined || wanted === "")
         return undefined;
     const exact = accounts.find((account) => account.accountId === wanted);
     if (exact !== undefined)
         return exact;
-    const matches = accounts.filter((account) => account.accountId.startsWith(wanted) || account.label === wanted);
+    const matches = accounts.filter((account) => account.accountId.startsWith(wanted)
+        || account.label === wanted
+        || fmt.accountName(account.label, account.accountId) === wanted
+        || displayLabel(account.label, account.accountId) === wanted
+        || maskLabel(account.label) === wanted);
     return matches.length === 1 ? matches[0] : undefined;
 }
 async function useCommand(deps, id, wanted, ctx) {

@@ -61,3 +61,16 @@ export function envelopeCode(document) {
 export function messageOf(error) {
     return error instanceof Error ? error.message : String(error);
 }
+/** 配置布尔：环境变量/JSON 里的 "1"/"true"/"on"/"yes" 与 "0"/"false"/"off"/"no"，未知回落。 */
+export function configBool(value, fallback) {
+    if (typeof value === "boolean")
+        return value;
+    if (typeof value === "string") {
+        const lowered = value.trim().toLowerCase();
+        if (["1", "true", "on", "yes"].includes(lowered))
+            return true;
+        if (["0", "false", "off", "no"].includes(lowered))
+            return false;
+    }
+    return fallback;
+}

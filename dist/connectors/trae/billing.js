@@ -61,11 +61,17 @@ export async function checkin(credential, signal) {
     const extra = typeof doc["extra_credits"] === "number" ? doc["extra_credits"] : 0;
     const gained = credits === undefined ? undefined : credits + extra;
     const points = gained === undefined ? "" : `，今日 +${gained} 积分`;
-    if (doc["checked_in"] === true || doc["did_checked_in"] === true) {
+    // checked_in 是账号维度；did_checked_in 是设备维度（同一 x-device-id 可能被多个账号共用）。
+    // 参考实现 dsh-connect-trae/account-pool-run.ts 明确禁止用 did_checked_in 跳过 claim。
+    if (doc["checked_in"] === true) {
         return { state: "already", message: `今天已经签到过了${points}` };
     }
     if (doc["enable"] === false)
         return { state: "unavailable", reason: "当前没有进行中的签到活动" };
+    // 缺 deviceId 时上游必回 9004，本地短路并给出可执行提示
+    if (extraString(credential, "deviceId") === "") {
+        return { state: "failed", reason: "凭据缺少 x-device-id，需在 Trae 客户端登录该账号后重新 /tandem import trae", retryable: false, terminal: true };
+    }
     const claim = await post(CHECKIN_CLAIM_PATH, credential, { req_source: REQ_SOURCE }, signal);
     if (!claim.ok)
         return { state: "failed", reason: `签到请求失败：${claim.reason}`, retryable: true };

@@ -39,6 +39,8 @@ export const CHAT_TIMEOUT_MS = 120_000;
 export const CODE_ALREADY = 1001;
 export const CODE_INELIGIBLE = 1002;
 export const CODE_ENDED = 1003;
+/** 个人号「今天已签到」/ 国际版「活动未开启或已过期」/ 企业号「不支持该操作」共用码，按文案分流。 */
+export const CODE_CLAIM_GENERIC = 10001;
 /** 读凭据里的平台字符串字段（没有就是空串，不猜）。 */
 export function str(credential, key) {
     const value = credential.extra[key];

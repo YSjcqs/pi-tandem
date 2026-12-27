@@ -6,7 +6,7 @@
  */
 import { boolOf, envelopeCode, envelopeData, envelopeMessage, intOf, isPlainObject, optional, strOf } from "../../core/fields.js";
 import { requestJson } from "../../core/http.js";
-import { CHECKIN_STATUS_PATHS, CLIENT_UA, CODE_ALREADY, CODE_ENDED, CODE_INELIGIBLE, CREDITS_PATH, DAILY_CHECKIN_PATH, ENTERPRISE_CREDITS_PATH, HOSTS, JSON_TIMEOUT_MS, REFRESH_PATH, billingBases, str, } from "./facts.js";
+import { CHECKIN_STATUS_PATHS, CLIENT_UA, CODE_ALREADY, CODE_CLAIM_GENERIC, CODE_ENDED, CODE_INELIGIBLE, CREDITS_PATH, DAILY_CHECKIN_PATH, ENTERPRISE_CREDITS_PATH, HOSTS, JSON_TIMEOUT_MS, REFRESH_PATH, billingBases, str, } from "./facts.js";
 function toBilling(answer) {
     if (!answer.ok)
         return undefined;
@@ -114,7 +114,8 @@ export async function claimDaily(credential, signal) {
     const answer = result.value;
     if (answer.status === 401)
         return { ok: false, reason: "签到请求被拒（http 401），登录态已失效", fatal: true };
-    if (answer.status >= 400) {
+    // 10001 是「关于今天的明确答案」，不是请求失败：交给 checkinAccount 按文案分流
+    if (answer.status >= 400 && answer.code !== CODE_CLAIM_GENERIC) {
         return { ok: false, reason: `签到失败（http ${answer.status}）：${answer.message ?? `code=${answer.code}`}`, retryable: answer.status >= 500 };
     }
     return { ok: true, value: { claimed: answer.code === 0, code: answer.code, ...optional("message", answer.message), data: answer.data } };
@@ -124,6 +125,10 @@ function streakText(days) {
 }
 /** 一个账号的完整签到。幂等：今天已签就只读不写。 */
 export async function checkinAccount(credential, signal) {
+    // 企业号在发任何请求前短路：参考实现 dsh-connect-workbuddy/account-pool-run.ts 直接跳过
+    if (str(credential, "enterpriseId") !== "") {
+        return { state: "unavailable", reason: "企业账号不支持每日签到" };
+    }
     const status = await fetchCheckinStatus(credential, signal);
     if (!status.ok)
         return { state: "failed", reason: status.reason, retryable: status.retryable === true };
@@ -155,6 +160,11 @@ export async function checkinAccount(credential, signal) {
             return { state: "unavailable", reason: `该账号不能参与本次签到：${result.message ?? `code ${CODE_INELIGIBLE}`}` };
         case CODE_ENDED:
             return { state: "unavailable", reason: `签到活动已结束：${result.message ?? `code ${CODE_ENDED}`}` };
+        case CODE_CLAIM_GENERIC:
+            // 同一码三种语义（实测/参考实现 variants-CnrmSn0Q.js）：活动类文案按 unavailable，其余按已领
+            return /不支持|未开启|已过期|not supported|unsupported|not available|no longer/iu.test(result.message ?? "")
+                ? { state: "unavailable", reason: `该账号当前没有可领取的签到：${result.message ?? `code ${CODE_CLAIM_GENERIC}`}` }
+                : { state: "already", message: `今天已经签到过了${streakText(streakDays)}（上游 code ${CODE_CLAIM_GENERIC}）` };
         default:
             return { state: "failed", reason: `签到失败（code=${result.code}）：${result.message ?? "上游未说明"}`, retryable: false };
     }

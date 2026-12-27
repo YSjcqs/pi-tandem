@@ -437,3 +437,33 @@ test("billing: HTML 401 明确说登录态失效而不是 WAF 猜测", async () 
     globalThis.fetch = original;
   }
 });
+
+test("billing: 10001 按文案分流为已领 / 无活动，企业号发请求前短路", async () => {
+  const { checkinAccount } = await import("../src/connectors/workbuddy/billing.ts");
+  const original = globalThis.fetch;
+  const cred = (extra = {}) => ({ accountId: "x", label: "A", accessToken: "t", source: "login", extra });
+  const status = () => new Response(JSON.stringify({ code: 0, data: { active: true, today_checked_in: false } }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+  try {
+    // 企业号：一次请求都不该发
+    globalThis.fetch = async () => { throw new Error("不该发请求"); };
+    const ent = await checkinAccount(cred({ enterpriseId: "ent1" }));
+    assert.equal(ent.state, "unavailable");
+    assert.match(ent.reason ?? "", /企业账号不支持/u);
+
+    for (const [text, expected] of [
+      ["今天已签到，请明天再来", "already"],
+      ["签到活动未开启或已过期", "unavailable"],
+      ["企业账号不支持该操作", "unavailable"],
+    ]) {
+      globalThis.fetch = async (url) => String(url).includes("daily-checkin")
+        ? new Response(JSON.stringify({ code: 10001, msg: text }), { status: 400, headers: { "content-type": "application/json" } })
+        : status();
+      const o = await checkinAccount(cred());
+      assert.equal(o.state, expected, text);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});

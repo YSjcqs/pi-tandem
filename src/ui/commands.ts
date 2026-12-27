@@ -7,6 +7,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { checkinAccount } from "../core/checkin.ts";
 import { activeCredential, freshCredential, lastRefreshError, needsRefresh } from "../core/credentials.ts";
+import { displayLabel, maskLabel } from "../core/secrets.ts";
 import { hostAllowed } from "../core/http.ts";
 import { CONNECTORS, connectorIds, findConnector } from "../core/registry.ts";
 import type { CheckinScheduler } from "../core/scheduler.ts";
@@ -65,7 +66,8 @@ async function dispatch(
     case "import":
       return importCommand(deps, rest[0], ctx);
     case "use":
-      return useCommand(deps, rest[0], rest[1], ctx);
+      // 掩码显示名形如「A***e · abc123」含空格，账号参数要按整段还原
+      return useCommand(deps, rest[0], rest.length > 1 ? rest.slice(1).join(" ") : undefined, ctx);
     case "checkin":
       return checkinCommand(deps, rest[0], ctx);
     case "models":
@@ -73,7 +75,7 @@ async function dispatch(
     case "doctor":
       return doctorCommand(deps, ctx);
     case "logout":
-      return logoutCommand(deps, rest[0], rest[1], ctx);
+      return logoutCommand(deps, rest[0], rest.length > 1 ? rest.slice(1).join(" ") : undefined, ctx);
     case "share":
       return shareCommand(deps, rest[0], rest[1], ctx);
     case "key":
@@ -284,7 +286,7 @@ async function importCommand(deps: TandemDeps, id: string | undefined, ctx: Exte
   }
 }
 
-/** use / logout 共用的账号解析：精确 id > 唯一前缀 > 标签。歧义时不猜（返回 undefined）。 */
+/** use / logout 共用的账号解析：精确 id > 唯一前缀 > 原始标签 / status 里的掩码显示名。歧义时不猜。 */
 function resolveAccount(
   accounts: readonly { accountId: string; label: string }[],
   wanted: string | undefined,
@@ -293,7 +295,11 @@ function resolveAccount(
   const exact = accounts.find((account) => account.accountId === wanted);
   if (exact !== undefined) return exact;
   const matches = accounts.filter((account) =>
-    account.accountId.startsWith(wanted) || account.label === wanted);
+    account.accountId.startsWith(wanted)
+    || account.label === wanted
+    || fmt.accountName(account.label, account.accountId) === wanted
+    || displayLabel(account.label, account.accountId) === wanted
+    || maskLabel(account.label) === wanted);
   return matches.length === 1 ? matches[0] : undefined;
 }
 
