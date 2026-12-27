@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14
+
+- Enterprise accounts are labeled explicitly as "企业账号" in `/tandem status`
+  and the CLI status (instead of a misleading "无活动" read from a stale record).
+  They are never sent a check-in request, never counted in check-in totals, and
+  never eligible for the growth center.
+- 139 tests.
+
 ## 0.1.13
 
 - WorkBuddy growth center (domestic personal accounts only):

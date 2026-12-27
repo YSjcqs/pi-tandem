@@ -1,6 +1,6 @@
 {
   "name": "@ysjcqs/pi-tandem",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Pi extension bridging WorkBuddy / MiniMax Code / Trae CN accounts into Pi — unified credentials, daily check-in, credits, multi-account model sessions",
   "keywords": [
     "pi-package",

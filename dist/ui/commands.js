@@ -85,9 +85,9 @@ function requireConnector(id, ctx) {
 function checkinStateOf(connector, account) {
     if (connector.checkin === undefined)
         return "unsupported";
-    // 企业账号不参与签到，显示「—」而非「未签」
+    // 企业账号不参与签到，明确标注而非读旧记录
     if (connector.checkinEligible !== undefined && !connector.checkinEligible(account))
-        return "unsupported";
+        return "enterprise";
     const record = getRecord(recordKey(connector.id, account.accountId));
     if (record === undefined || record.day !== beijingDay())
         return "pending";

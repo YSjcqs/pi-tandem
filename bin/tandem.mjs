@@ -25,9 +25,11 @@ const args = process.argv.slice(2);
 const sub = (args[0] ?? "status").toLowerCase();
 const rest = args.slice(1);
 
-function checkinStateOf(connector, accountId) {
+function checkinStateOf(connector, account) {
   if (connector.checkin === undefined) return "unsupported";
-  const record = getRecord(recordKey(connector.id, accountId));
+  // 企业账号不参与签到，明确标注而非读旧记录
+  if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) return "enterprise";
+  const record = getRecord(recordKey(connector.id, account.accountId));
   if (record === undefined || record.day !== beijingDay()) return "pending";
   return fmt.stateFromRecord(record.state);
 }
@@ -86,7 +88,7 @@ function commandStatus() {
     // 与扩展 /tandem status 口径一致：未登录的平台不出现
     if (accounts.length === 0) continue;
     for (const account of accounts) {
-      lines.push(fmt.accountLine(connector.name, account.label, account.accountId, false, checkinStateOf(connector, account.accountId)));
+      lines.push(fmt.accountLine(connector.name, account.label, account.accountId, false, checkinStateOf(connector, account)));
     }
   }
   console.log(lines.join("\n"));

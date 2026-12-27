@@ -265,3 +265,10 @@ test("growth: 非 workbuddy 平台无成长体系；企业账号跳过", async (
   r = await run("growth workbuddy foo");
   assert.match(r.lastNotice().text, /用法/u);
 });
+
+test("status: 企业账号明确标注，不计入签到", async () => {
+  const wb = findConnector("workbuddy");
+  saveAccount(wb.id, { ...cred("entstatus1", "Ent"), extra: { enterpriseId: "ent-9", uid: "u9" } });
+  const r = await run("status");
+  assert.match(r.lastNotice().text, /企业账号/u, "企业账号在 status 里明确标注");
+});

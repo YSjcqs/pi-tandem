@@ -35,7 +35,7 @@ export function accountName(label: string, accountId: string): string {
   return displayLabel(label, accountId);
 }
 
-export type CheckinState = "claimed" | "already" | "unavailable" | "failed" | "pending" | "unsupported";
+export type CheckinState = "claimed" | "already" | "unavailable" | "failed" | "pending" | "unsupported" | "enterprise";
 
 export function checkinStateText(state: CheckinState): string {
   switch (state) {
@@ -50,6 +50,8 @@ export function checkinStateText(state: CheckinState): string {
       return "未签";
     case "unsupported":
       return "—";
+    case "enterprise":
+      return "企业账号";
   }
 }
 

@@ -105,8 +105,8 @@ function requireConnector(id: string | undefined, ctx: ExtensionCommandContext):
 
 function checkinStateOf(connector: Connector, account: Credential): fmt.CheckinState {
   if (connector.checkin === undefined) return "unsupported";
-  // 企业账号不参与签到，显示「—」而非「未签」
-  if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) return "unsupported";
+  // 企业账号不参与签到，明确标注而非读旧记录
+  if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) return "enterprise";
   const record = getRecord(recordKey(connector.id, account.accountId));
   if (record === undefined || record.day !== beijingDay()) return "pending";
   return fmt.stateFromRecord(record.state);

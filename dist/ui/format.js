@@ -39,6 +39,8 @@ export function checkinStateText(state) {
             return "未签";
         case "unsupported":
             return "—";
+        case "enterprise":
+            return "企业账号";
     }
 }
 /** 落盘记录里的 state → 显示状态（未知值按失败处理）。 */
