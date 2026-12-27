@@ -17,7 +17,7 @@ import { readJsonObject } from "./src/core/jsonfile.ts";
 import { agentDir } from "./src/core/paths.ts";
 import { createConnectorProvider, type ConnectorProvider } from "./src/core/provider.ts";
 import { dropStaleOAuthCredentials } from "./src/core/pi-auth.ts";
-import { displayLabel } from "./src/core/secrets.ts";
+import { displayLabel, scrub } from "./src/core/secrets.ts";
 import type { PoolOutcome } from "./src/core/failover.ts";
 import { CONNECTORS } from "./src/core/registry.ts";
 import { CheckinScheduler } from "./src/core/scheduler.ts";
@@ -120,8 +120,10 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
     quiet: config.checkinQuiet,
     recheck: config.checkinRecheck,
     notify: (message, type) => {
-      if (current === undefined) console.log(`[tandem] ${message}`);
-      else current.ui.notify(message, type);
+      // 通知出口统一再脱敏一次：即使将来首行混入上游文案也不会带出 token
+      const text = scrub(message);
+      if (current === undefined) console.log(`[tandem] ${text}`);
+      else current.ui.notify(text, type);
     },
     setStatus: (key, text) => current?.ui.setStatus(key, text === "" ? undefined : text),
     statusInfo,

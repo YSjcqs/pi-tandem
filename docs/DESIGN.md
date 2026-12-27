@@ -220,7 +220,10 @@ export type CheckinOutcome =
   | { state: "claimed"; gained?: number; streakDays?: number; message?: string }
   | { state: "already"; message?: string }
   | { state: "unavailable"; reason: string }      // 无活动 / 不可参与 / 已结束
-  | { state: "failed"; reason: string; retryable: boolean };
+  | { state: "failed"; reason: string; retryable: boolean; terminal?: boolean };
+// terminal = 凭据类当天终态（401 / 4014 / retryable:false / 需重登文案），
+// 落进 CheckinRecord.terminal，自动签到不再入队；显式命令用 {force:true} 重试。
+// CheckinRecord 与 prefs 的 checkin.notifiedFailures 见 src/core/state.ts / scheduler.ts。
 
 export interface UsageSnapshot {
   balance?: number;                    // undefined = 读不到，不填 0

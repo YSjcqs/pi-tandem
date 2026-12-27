@@ -20,6 +20,10 @@ tests/release, official Pi docs + npm tarballs, and community sign-in repos) and
 - Docs: PROTOCOL-AUDIT.md rewritten with fixed/open/intentional states plus official
   (§7) and community (§8) evidence; DESIGN.md drift fixed; local-machine traces
   removed from published docs.
+- CLI status no longer lists platforms with no accounts (matches /tandem status).
+- Post-review notes applied: scrub the notification output, show skipped terminal
+  failures in the no-pending summary, normalize account label matching, sync
+  dist/ and DESIGN/README contracts with the source.
 - 131 tests.
 
 ## 0.1.10

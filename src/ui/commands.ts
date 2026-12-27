@@ -294,12 +294,14 @@ function resolveAccount(
   if (wanted === undefined || wanted === "") return undefined;
   const exact = accounts.find((account) => account.accountId === wanted);
   if (exact !== undefined) return exact;
+  // 标签/显示名按大小写与首尾空白归一（accountId 前缀保持精确语义）
+  const needle = wanted.trim().toLowerCase();
   const matches = accounts.filter((account) =>
     account.accountId.startsWith(wanted)
-    || account.label === wanted
-    || fmt.accountName(account.label, account.accountId) === wanted
-    || displayLabel(account.label, account.accountId) === wanted
-    || maskLabel(account.label) === wanted);
+    || account.label.trim().toLowerCase() === needle
+    || fmt.accountName(account.label, account.accountId).toLowerCase() === needle
+    || displayLabel(account.label, account.accountId).toLowerCase() === needle
+    || maskLabel(account.label).toLowerCase() === needle);
   return matches.length === 1 ? matches[0] : undefined;
 }
 

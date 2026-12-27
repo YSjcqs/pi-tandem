@@ -60,6 +60,7 @@ test("format: 自动签到通知", () => {
   assert.equal(fmt.autoCheckinHeadline(2, 3, 300), "自动签到：2 成功 / 3 个账号，合计 +300 积分");
   assert.equal(fmt.autoCheckinHeadline(0, 1, 0), "自动签到：0 成功 / 1 个账号");
   assert.equal(fmt.autoCheckinNothing(), "今日已签，无待签账号");
+  assert.match(fmt.autoCheckinNothing(2), /2 个账号凭据失效已跳过/u);
   // 失败行必须脱敏
   const line = fmt.autoCheckinFailureLine("MiniMax Code", "401 Bearer mmoat_abcdef0123456789");
   assert.equal(line, "  ⚠ MiniMax Code：401 Bearer «redacted»");

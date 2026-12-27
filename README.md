@@ -187,7 +187,7 @@ CLI 与扩展共用 `PI_CODING_AGENT_DIR` 指向的同一套状态；`checkin` �
 ## 目录
 
 ```
-index.ts                     接线层（async 工厂：有凭据的平台启动时拉一次目录）
+index.ts                     接线层（工厂不联网：快照即时可用，刷新交给官方 refreshModels 与命令路径）
 src/core/                    平台无关内核：凭据库、续期、锁、HTTP 白名单、目录缓存、签到编排、调度、Provider 工厂
 src/connectors/workbuddy/    平台事实（facts）+ 登录/续期/目录/签到/会话适配 + 密钥提取
 src/connectors/minimax/      同上 + 共享轮换锁与 generation

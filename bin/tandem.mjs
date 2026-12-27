@@ -79,10 +79,8 @@ function commandStatus() {
   const lines = [fmt.overviewHeader()];
   for (const connector of CONNECTORS) {
     const accounts = listAccounts(connector.id);
-    if (accounts.length === 0) {
-      lines.push(fmt.notLoggedInLine(connector.name, connector.id));
-      continue;
-    }
+    // 与扩展 /tandem status 口径一致：未登录的平台不出现
+    if (accounts.length === 0) continue;
     for (const account of accounts) {
       lines.push(fmt.accountLine(connector.name, account.label, account.accountId, false, checkinStateOf(connector, account.accountId)));
     }

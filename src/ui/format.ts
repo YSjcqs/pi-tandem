@@ -133,8 +133,10 @@ export function autoCheckinReport(outcomes: readonly CheckinOutcome[], gained: n
 }
 
 /** 今日没有待签账号时的记录（写进状态，doctor 会显示）。 */
-export function autoCheckinNothing(): string {
-  return "今日已签，无待签账号";
+export function autoCheckinNothing(terminalFailures: number = 0): string {
+  return terminalFailures === 0
+    ? "今日已签，无待签账号"
+    : `今日已签，无待签账号；${terminalFailures} 个账号凭据失效已跳过（重新登录后可用 /tandem checkin 重试）`;
 }
 
 export function autoCheckinFailureLine(connectorName: string, reason: string): string {

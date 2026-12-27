@@ -143,7 +143,7 @@ export class CheckinScheduler {
     this.state.pending = tasks.length;
     if (tasks.length === 0) {
       this.state.lastDay = day;
-      this.state.lastSummary = autoCheckinNothing();
+      this.state.lastSummary = autoCheckinNothing(this.countTerminalFailures());
       this.options.setStatus?.("tandem", this.summary());
       return;
     }
@@ -206,6 +206,20 @@ export class CheckinScheduler {
       this.options.notify(lines.join("\n"), freshFailures.length > 0 ? "warning" : "info");
     }
     this.options.setStatus?.("tandem", this.summary());
+  }
+
+  /** 当天因凭据终态失败被跳过的账号数（用于「无待签」时仍如实提示）。 */
+  private countTerminalFailures(): number {
+    const day = beijingDay();
+    let count = 0;
+    for (const connector of this.options.connectors) {
+      if (connector.checkin === undefined) continue;
+      for (const credential of listAccounts(connector.id)) {
+        const record = getRecord(recordKey(connector.id, credential.accountId));
+        if (record !== undefined && record.day === day && record.terminal === true) count += 1;
+      }
+    }
+    return count;
   }
 
   /** 给 footer 的一句话；没有可签到的账号时返回空串（不占状态栏）。 */

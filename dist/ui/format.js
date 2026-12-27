@@ -104,8 +104,10 @@ export function autoCheckinReport(outcomes, gained, todayCount) {
     return `${autoCheckinHeadline(claimed, outcomes.length, gained)}（${autoCheckinSummary(outcomes)}；今日 ${todayCount}）`;
 }
 /** 今日没有待签账号时的记录（写进状态，doctor 会显示）。 */
-export function autoCheckinNothing() {
-    return "今日已签，无待签账号";
+export function autoCheckinNothing(terminalFailures = 0) {
+    return terminalFailures === 0
+        ? "今日已签，无待签账号"
+        : `今日已签，无待签账号；${terminalFailures} 个账号凭据失效已跳过（重新登录后可用 /tandem checkin 重试）`;
 }
 export function autoCheckinFailureLine(connectorName, reason) {
     return `  ⚠ ${connectorName}：${scrub(reason)}`;

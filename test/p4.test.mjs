@@ -68,7 +68,7 @@ test("cli: 无头入口 status / doctor / checkin --all 可执行", () => {
     encoding: "utf8", timeout: 60_000, env: { ...process.env },
   });
   assert.match(run("status"), /tandem · 平台总览/u);
-  assert.match(run("status"), /WorkBuddy \(CN\)/u);
+  assert.equal(run("status").trim(), "tandem · 平台总览", "无账号时总览只留 header，不列未登录平台");
   assert.match(run("doctor"), /tandem · 体检/u);
   assert.match(run("checkin", "--all"), /自动签到：0 成功 \/ 0 个账号|没有可签到的账号/u);
   assert.match(run("help"), /用法/u);
