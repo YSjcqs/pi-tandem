@@ -200,3 +200,12 @@ test("checkin 未知平台：不能当成「没有可签到的账号」蒙混过
   const r = await run("checkin nope");
   assert.match(r.lastNotice().text, /未知平台/u, "未知平台要明确报错，不是静默当成零账号");
 });
+
+test("status 总览：未登录的平台不出现在列表里", async () => {
+  // workbuddy-global 从未 saveAccount，应完全不出现
+  const r = await run("status");
+  const text = r.notices.map((n) => n.text).join("\n");
+  assert.match(text, /tandem · 平台总览/u);
+  assert.doesNotMatch(text, /WorkBuddy AI \(Global\)/u, "未登录平台不显示");
+  assert.doesNotMatch(text, /未登录（/u);
+});

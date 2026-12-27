@@ -7,7 +7,7 @@
 
 import { checkinAccount, outcomeMessage, runPool } from "./checkin.ts";
 import { freshCredential } from "./credentials.ts";
-import { beijingDay, getRecord, nextBeijingMidnight, recordKey } from "./state.ts";
+import { beijingDay, getPref, getRecord, nextBeijingMidnight, recordKey, setPref } from "./state.ts";
 import { listAccounts } from "./vault.ts";
 import { autoCheckinFailureLine, autoCheckinNothing, autoCheckinReport, statusCountText, statusText } from "../ui/format.ts";
 import type { CheckinOutcome, Connector, Credential, StatusInfo } from "./types.ts";
@@ -31,6 +31,15 @@ interface Task {
 const BATCH_TIMEOUT_MS = 60_000;
 const RECHECK_OFFSET_MS = 5 * 60_000;
 const CONCURRENCY = 3;
+const NOTIFIED_FAILURES_PREF = "checkin.notifiedFailures";
+
+/** 已通知过的失败键（按北京日 + 账号 + 原因去重，只保留当天有效部分）。 */
+function notifiedFailures(): string[] {
+  const value = getPref(NOTIFIED_FAILURES_PREF);
+  if (!Array.isArray(value)) return [];
+  const day = beijingDay();
+  return value.filter((key): key is string => typeof key === "string" && key.startsWith(`${day}:`));
+}
 
 export class CheckinScheduler {
   private readonly options: SchedulerOptions;
@@ -120,7 +129,7 @@ export class CheckinScheduler {
       if (connector.checkin === undefined) continue;
       for (const credential of listAccounts(connector.id)) {
         const record = getRecord(recordKey(connector.id, credential.accountId));
-        if (record !== undefined && record.day === day && record.state !== "failed") continue;
+        if (record !== undefined && record.day === day && (record.state !== "failed" || record.terminal === true)) continue;
         tasks.push({ connector, credential });
       }
     }
@@ -176,13 +185,26 @@ export class CheckinScheduler {
       .map((outcome, index) => ({ outcome, task: tasks[index] }))
       .filter((entry) => entry.outcome.state === "failed");
     const gained = claimed.reduce((sum, outcome) => sum + (outcome.state === "claimed" ? outcome.gained ?? 0 : 0), 0);
+    // 同一天同一账号同一失败原因只报一次：反复开 Pi 不该刷同一条警告
+    const alreadyNotified = notifiedFailures();
+    const freshFailures = failures.filter((entry) => {
+      const key = `${beijingDay()}:${entry.task?.connector.id ?? ""}:${entry.task?.credential.accountId ?? ""}:${outcomeMessage(entry.outcome)}`;
+      return !alreadyNotified.includes(key);
+    });
+    if (freshFailures.length > 0) {
+      setPref(NOTIFIED_FAILURES_PREF, [...alreadyNotified, ...freshFailures.map((entry) =>
+        `${beijingDay()}:${entry.task?.connector.id ?? ""}:${entry.task?.credential.accountId ?? ""}:${outcomeMessage(entry.outcome)}`)].slice(-200));
+    }
     const lines = [
       autoCheckinReport(outcomes, gained, statusCountText(this.todayDone(), this.todayTotal())),
-      ...failures.map((entry) => autoCheckinFailureLine(entry.task?.connector.name ?? "", outcomeMessage(entry.outcome))),
+      ...freshFailures.map((entry) => autoCheckinFailureLine(entry.task?.connector.name ?? "", outcomeMessage(entry.outcome))),
     ];
     this.state.lastSummary = lines[0] ?? "";
     this.state.failures = failures.length;
-    if (!this.options.quiet) this.options.notify(lines.join("\n"), failures.length > 0 ? "warning" : "info");
+    // 有成功/新失败才发通知；重复失败只在状态栏计数里体现
+    if (!this.options.quiet && (claimed.length > 0 || freshFailures.length > 0)) {
+      this.options.notify(lines.join("\n"), freshFailures.length > 0 ? "warning" : "info");
+    }
     this.options.setStatus?.("tandem", this.summary());
   }
 

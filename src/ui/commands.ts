@@ -109,10 +109,8 @@ async function overview(deps: TandemDeps, ctx: ExtensionCommandContext): Promise
   const lines = [fmt.overviewHeader()];
   for (const connector of CONNECTORS) {
     const accounts = listAccounts(connector.id);
-    if (accounts.length === 0) {
-      lines.push(fmt.notLoggedInLine(connector.name, connector.id));
-      continue;
-    }
+    // 未登录的平台不进总览：列表只展示真实账号
+    if (accounts.length === 0) continue;
     const active = activeAccountId(connector.id);
     for (const account of accounts) {
       // 积分是显式命令才拉的（不在启动路径上）；读不到只影响这一行
@@ -342,7 +340,8 @@ async function checkinCommand(deps: TandemDeps, id: string | undefined, ctx: Ext
     if (connector.checkin === undefined) continue;
     for (const account of listAccounts(connector.id)) {
       const credential = await freshCredential(connector, account, ctx.signal);
-      const outcome = await checkinAccount(connector, credential, ctx.signal);
+      // 显式命令允许重试当天的终态失败（重登后立刻生效）
+      const outcome = await checkinAccount(connector, credential, ctx.signal, { force: true });
       lines.push(fmt.checkinLine(connector.name, account.label, account.accountId, outcome));
     }
   }

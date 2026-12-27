@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.8
+
+- Fix: repeated check-in warnings on every Pi start. Credential-class failures
+  (HTTP 401 / Trae 4014 / "not able to authenticate" / retryable:false) are now a
+  same-day terminal state: no more automatic retries, and failure notifications
+  deduplicated by (Beijing day, platform, account, reason). An explicit
+  `/tandem checkin` can still force a retry after re-login.
+- Fix: `/tandem status` no longer lists platforms with no accounts.
+- Scope WorkBuddy failure text to the actual call (check-in status / claim / credits /
+  refresh) so a failed check-in is not reported as a billing failure.
+- Add docs/PROTOCOL-AUDIT.md: connect/ protocol judgement differences, why these
+  issues were not caught earlier, and what remains open.
+- 123 tests.
+
 ## 0.1.7
 
 - Startup: the async factory no longer awaits network catalog refreshes. Providers

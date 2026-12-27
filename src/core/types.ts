@@ -43,7 +43,7 @@ export type CheckinOutcome =
   | { state: "claimed"; gained?: number; streakDays?: number; message: string }
   | { state: "already"; message: string }
   | { state: "unavailable"; reason: string }
-  | { state: "failed"; reason: string; retryable: boolean };
+  | { state: "failed"; reason: string; retryable: boolean; terminal?: boolean };
 
 export interface UsageSnapshot {
   /** undefined = 读不到，绝不填 0。 */

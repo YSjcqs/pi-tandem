@@ -233,3 +233,45 @@ test("scheduler: 加号/签到后 refreshStatus 让 footer 跟上账号数", asy
   scheduler.refreshStatus();
   assert.equal(statuses.at(-1), "", "删完账号后不占状态栏");
 });
+
+test("checkin: 401 类终态失败当天不再自动重试、通知只发一次", async () => {
+  const { isTerminalFailure, checkinAccount } = await import("../src/core/checkin.ts");
+  const { CheckinScheduler } = await import("../src/core/scheduler.ts");
+  const { saveAccount } = await import("../src/core/vault.ts");
+  const { setRecord, recordKey, beijingDay, getPref } = await import("../src/core/state.ts");
+  const authFailure = { state: "failed", reason: "签到状态查询失败（http 401）：登录态失效", retryable: false };
+  assert.equal(isTerminalFailure(authFailure), true);
+  assert.equal(isTerminalFailure({ state: "failed", reason: "网络错误", retryable: true }), false);
+  assert.equal(isTerminalFailure({ state: "claimed", message: "ok" }), false);
+
+  let calls = 0;
+  const connector = {
+    id: "terminal", name: "Terminal", hosts: [], credentialMode: "mirror",
+    capabilities: { checkin: true },
+    checkin: async () => { calls += 1; return authFailure; },
+    wire: { api: "openai-completions", baseUrl: () => "", authHeaders: () => ({}) },
+  };
+  saveAccount(connector.id, { accountId: "t1", label: "A", accessToken: "t", source: "login", extra: {} });
+  const first = await checkinAccount(connector, { accountId: "t1", label: "A", accessToken: "t", source: "login", extra: {} });
+  assert.equal(first.state, "failed");
+  assert.equal(calls, 1);
+  // 第二次自动签到不再请求上游
+  assert.equal((await checkinAccount(connector, { accountId: "t1", label: "A", accessToken: "t", source: "login", extra: {} })).state, "failed");
+  assert.equal(calls, 1, "终态失败当天不再重打接口");
+  // 显式命令可强制重试
+  assert.equal((await checkinAccount(connector, { accountId: "t1", label: "A", accessToken: "t", source: "login", extra: {} }, undefined, { force: true })).state, "failed");
+  assert.equal(calls, 2, "force 显式重试");
+  assert.equal(getPref("checkin.notifiedFailures"), undefined);
+
+  const notices = [];
+  const scheduler = new CheckinScheduler({
+    connectors: [connector], auto: false, quiet: false, recheck: false,
+    notify: (text) => notices.push(text), setStatus: () => {},
+  });
+  // 相同失败连跑两批：第一批发警告，第二批不再发
+  setRecord(recordKey(connector.id, "t1"), { day: beijingDay(), state: "failed", message: authFailure.reason, at: Date.now() });
+  await scheduler.runOnce();
+  await scheduler.runOnce();
+  assert.equal(notices.length, 1, "同一天同一失败只通知一次");
+  assert.match(notices[0], /签到状态查询失败（http 401）/u);
+});

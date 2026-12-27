@@ -9,6 +9,8 @@ export interface CheckinRecord {
   state: string;
   message: string;
   at: number;
+  /** 凭据类永久失效（401 / 4014 / fatal）：当天自动签到不再重试、不再重复报警。 */
+  terminal?: boolean;
 }
 
 export interface StateData {
