@@ -8,13 +8,16 @@
 import { connectorIds, findConnector } from "../core/registry.js";
 import { listAccounts } from "../core/vault.js";
 import { displayLabel } from "../core/secrets.js";
-export const SUBCOMMANDS = ["status", "login", "import", "use", "checkin", "models", "doctor", "logout", "share", "key", "pool"];
+export const SUBCOMMANDS = ["status", "login", "import", "use", "checkin", "models", "doctor", "logout", "share", "key", "pool", "growth"];
 const PLATFORM_SUBCOMMANDS = new Set(["login", "import", "use", "checkin", "models", "logout", "share"]);
+const GROWTH_ACTIONS = ["status", "tasks", "streak", "travel"];
 /** 某个子命令在第 depth 个参数位上可选的值。 */
 function poolFor(sub, depth, before) {
     if (depth === 1) {
         if (sub === "key")
             return connectorIds().filter((id) => id.startsWith("workbuddy"));
+        if (sub === "growth")
+            return ["workbuddy"];
         if (sub === "checkin")
             return [...connectorIds(), "--all"];
         if (PLATFORM_SUBCOMMANDS.has(sub))
@@ -23,6 +26,8 @@ function poolFor(sub, depth, before) {
     }
     if (depth === 2 && sub === "share")
         return ["on", "off"];
+    if (depth === 2 && sub === "growth")
+        return [...GROWTH_ACTIONS];
     // use / logout 的账号位：只给 status 里显示的前 6 位，不要求完整 accountId
     if (depth === 2 && (sub === "use" || sub === "logout")) {
         const connector = findConnector(before[1] ?? "");

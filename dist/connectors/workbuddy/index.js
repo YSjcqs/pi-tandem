@@ -3,7 +3,7 @@ import { hostAllowed } from "../../core/http.js";
 import { checkinAccount, fetchCredits, refreshToken } from "./billing.js";
 import { fetchCatalog } from "./catalog.js";
 import { discoverDesktop } from "./discover.js";
-import { HOSTS, regionOf } from "./facts.js";
+import { HOSTS, regionOf, str } from "./facts.js";
 import { forgetLogin, isAllowedLoginUrl, pollLogin, startLogin } from "./oauth.js";
 import { workbuddyWire } from "./wire.js";
 const POLL_INTERVAL_MS = 2000;
@@ -57,6 +57,8 @@ export function createWorkbuddyConnector(region) {
         refresh: (credential, signal) => refreshToken(credential, signal),
         catalog: (credential, signal) => fetchCatalog(credential, signal),
         checkin: (credential, signal) => checkinAccount(credential, signal),
+        // 企业账号无个人成长体系：不发起签到，也不计入签到数量
+        checkinEligible: (credential) => str(credential, "enterpriseId") === "",
         usage: (credential, signal) => fetchCredits(credential, signal),
         wire: workbuddyWire,
     };

@@ -60,8 +60,24 @@ tandem checkin --all
   凭据文件被加密时，导入会自动尝试一次 at-rest 密钥提取；仍失败就明确报「已加密、缺密钥」。
 - `key`：只从桌面端主程序提取 at-rest 密钥并写入自有目录（0600），也可设 `WORKBUDDY_AT_REST_KEY`
   或 `WORKBUDDY_APP_EXECUTABLE` 指定可执行文件。密钥本身不产生账号，提取完再 `import` 或 `login`。
+- **企业账号**（凭据带 `enterpriseId`）：不发起每日签到，也不计入签到数量（状态栏、`/tandem status`
+  里的签到进度都不包含它）；积分查询走企业版接口。
 
 国内与国际是两个独立平台 id、独立账号槽位；扫码登录会校验账号所属区域，登错入口会明确拒绝。
+
+#### 成长中心（仅国内个人账号）
+
+```bash
+/tandem growth workbuddy status    # 只读盘点：任务树、能量、连登、猫猫旅行
+/tandem growth workbuddy tasks     # 领取已满足条件的任务奖励
+/tandem growth workbuddy streak    # 连登：补签 / 档位兑换 / 抽奖
+/tandem growth workbuddy travel    # 猫猫旅行：领养 / 派出 / 到达领奖
+```
+
+- 成长中心是**个人账号专属**体系：企业账号（凭据带 `enterpriseId`）与国际版账号不参与，
+  命令里会直接跳过并提示。
+- `tasks` 只领取**已完成**的任务奖励，**不会伪造行为数据去点亮未完成的任务**（那类作弊有封号风险，
+  刻意不做）；未完成/未解锁的任务会如实标记跳过。
 
 ### MiniMax Code
 
@@ -121,6 +137,7 @@ tandem checkin --all
 | `/tandem status` | 平台总览（同 `/tandem` 无参数） |
 | `/tandem pool` | 账号池换号状态（打分与结论） |
 | `/tandem logout <platform> [account]` | 从 tandem 移除账号（不动其他客户端） |
+| `/tandem growth <platform> [action]` | 成长中心：任务领取 / 连登 / 猫猫旅行（仅国内个人账号） |
 
 无头签到（给 Windows 任务计划 / cron 用）。纯 `pi -p` 模式**不执行**斜杠命令，所以用独立 CLI：
 

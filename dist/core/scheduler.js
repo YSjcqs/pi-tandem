@@ -106,6 +106,9 @@ export class CheckinScheduler {
             if (connector.checkin === undefined)
                 continue;
             for (const credential of listAccounts(connector.id)) {
+                // 企业账号不参与签到（也不计入数量）
+                if (connector.checkinEligible !== undefined && !connector.checkinEligible(credential))
+                    continue;
                 const record = getRecord(recordKey(connector.id, credential.accountId));
                 if (record !== undefined && record.day === day && (record.state !== "failed" || record.terminal === true))
                     continue;
@@ -190,6 +193,8 @@ export class CheckinScheduler {
             if (connector.checkin === undefined)
                 continue;
             for (const credential of listAccounts(connector.id)) {
+                if (connector.checkinEligible !== undefined && !connector.checkinEligible(credential))
+                    continue;
                 const record = getRecord(recordKey(connector.id, credential.accountId));
                 if (record !== undefined && record.day === day && record.terminal === true)
                     count += 1;
@@ -250,6 +255,8 @@ export class CheckinScheduler {
             if (connector.checkin === undefined)
                 continue;
             for (const credential of listAccounts(connector.id)) {
+                if (connector.checkinEligible !== undefined && !connector.checkinEligible(credential))
+                    continue;
                 const record = getRecord(recordKey(connector.id, credential.accountId));
                 if (record !== undefined && record.day === day && record.state !== "failed")
                     done += 1;
@@ -262,7 +269,11 @@ export class CheckinScheduler {
         for (const connector of this.options.connectors) {
             if (connector.checkin === undefined)
                 continue;
-            total += listAccounts(connector.id).length;
+            for (const credential of listAccounts(connector.id)) {
+                if (connector.checkinEligible !== undefined && !connector.checkinEligible(credential))
+                    continue;
+                total += 1;
+            }
         }
         return total;
     }

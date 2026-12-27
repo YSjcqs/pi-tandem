@@ -5,7 +5,7 @@
  */
 import { checkinAccount } from "../core/checkin.js";
 import { activeCredential, freshCredential, lastRefreshError, needsRefresh } from "../core/credentials.js";
-import { displayLabel, maskLabel } from "../core/secrets.js";
+import { displayLabel, maskLabel, scrub } from "../core/secrets.js";
 import { hostAllowed } from "../core/http.js";
 import { CONNECTORS, connectorIds, findConnector } from "../core/registry.js";
 import { beijingDay, getRecord, recordKey } from "../core/state.js";
@@ -15,6 +15,7 @@ import { rankPool } from "../core/failover.js";
 import { currentModelId } from "../core/credentials.js";
 import { readCatalogSnapshot } from "../core/catalog-cache.js";
 import { probeAtRestKey } from "../connectors/workbuddy/desktop-key.js";
+import { growthStatus, runGrowthStreak, runGrowthTasks, runGrowthTravel, supportsGrowth } from "../connectors/workbuddy/growth.js";
 import { atRestKey } from "../connectors/workbuddy/at-rest.js";
 import { dataDir } from "../core/paths.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
@@ -63,6 +64,8 @@ async function dispatch(pi, deps, sub, rest, ctx) {
             return keyCommand(rest[0], ctx);
         case "pool":
             return poolCommand(ctx);
+        case "growth":
+            return growthCommand(rest[0], rest[1], ctx);
         default:
             ctx.ui.notify(fmt.unknownSubcommand(sub, SUBCOMMANDS), "warning");
     }
@@ -79,10 +82,13 @@ function requireConnector(id, ctx) {
     }
     return connector;
 }
-function checkinStateOf(connector, accountId) {
+function checkinStateOf(connector, account) {
     if (connector.checkin === undefined)
         return "unsupported";
-    const record = getRecord(recordKey(connector.id, accountId));
+    // 企业账号不参与签到，显示「—」而非「未签」
+    if (connector.checkinEligible !== undefined && !connector.checkinEligible(account))
+        return "unsupported";
+    const record = getRecord(recordKey(connector.id, account.accountId));
     if (record === undefined || record.day !== beijingDay())
         return "pending";
     return fmt.stateFromRecord(record.state);
@@ -100,7 +106,7 @@ async function overview(deps, ctx) {
             const usage = connector.usage === undefined
                 ? undefined
                 : await connector.usage(await freshCredential(connector, account, ctx.signal), ctx.signal);
-            lines.push(fmt.accountLine(connector.name, account.label, account.accountId, account.accountId === active, checkinStateOf(connector, account.accountId), fmt.creditsText(usage)));
+            lines.push(fmt.accountLine(connector.name, account.label, account.accountId, account.accountId === active, checkinStateOf(connector, account), fmt.creditsText(usage)));
         }
     }
     const summary = deps.scheduler.summary();
@@ -136,6 +142,64 @@ function poolCommand(ctx) {
         for (const account of accounts) {
             const found = ranked.find((entry) => entry.accountId === account.accountId);
             lines.push(fmt.poolMemberLine(account.label, account.accountId, account.accountId === active, found?.score ?? 0, found?.reason ?? "未评分", found?.modelMatch ?? false));
+        }
+    }
+    ctx.ui.notify(lines.join("\n"), "info");
+}
+async function growthCommand(id, action, ctx) {
+    const connector = requireConnector(id, ctx);
+    if (connector === undefined)
+        return;
+    // 成长中心仅国内个人账号；国际版/其他平台无此体系
+    if (connector.id !== "workbuddy") {
+        ctx.ui.notify(fmt.growthNotSupported(connector.name), "warning");
+        return;
+    }
+    const accounts = listAccounts(connector.id);
+    if (accounts.length === 0) {
+        ctx.ui.notify(fmt.noAccounts(connector.name), "warning");
+        return;
+    }
+    const act = action === undefined ? "status" : action;
+    if (!["status", "tasks", "streak", "travel"].includes(act)) {
+        ctx.ui.notify(fmt.growthUsage(), "warning");
+        return;
+    }
+    const lines = [fmt.growthHeader()];
+    for (const account of accounts) {
+        const name = fmt.accountName(account.label, account.accountId);
+        // 企业账号（或国际版）无个人成长体系，直接跳过
+        if (!supportsGrowth(account)) {
+            lines.push(`- ${name}：企业账号（或国际版），无个人成长体系，已跳过`);
+            continue;
+        }
+        try {
+            if (act === "status") {
+                const s = await growthStatus(account);
+                const streak = s.streak === null ? "" : ` / 连登 ${s.streak.days} 天`;
+                const travel = s.travel !== null && "state" in s.travel ? ` / 旅行 ${s.travel.state}` : "";
+                lines.push(`- ${name}：任务 ${s.tasks.length} 项 / 能量 ${s.energy ?? "—"}${streak}${travel}`);
+                if (s.tasksError !== undefined)
+                    lines.push(`  ⚠ ${scrub(s.tasksError)}`);
+            }
+            else if (act === "tasks") {
+                const reports = await runGrowthTasks(account);
+                for (const r of reports) {
+                    const tail = r.credit > 0 ? `（+${r.credit} 积分）` : "";
+                    lines.push(`- ${name} ${r.code}：${scrub(r.message)}${tail}`);
+                }
+            }
+            else if (act === "streak") {
+                const s = await runGrowthStreak(account);
+                lines.push(...s.lines.map((l) => `- ${name} ${scrub(l)}`));
+            }
+            else {
+                const t = await runGrowthTravel(account);
+                lines.push(`- ${name} 猫猫旅行：${scrub(t.message)}`);
+            }
+        }
+        catch (e) {
+            lines.push(`- ${name} 执行失败：${scrub(e instanceof Error ? e.message : String(e))}`);
         }
     }
     ctx.ui.notify(lines.join("\n"), "info");
@@ -323,6 +387,9 @@ async function checkinCommand(deps, id, ctx) {
         if (connector.checkin === undefined)
             continue;
         for (const account of listAccounts(connector.id)) {
+            // 企业账号不参与签到（也不计入数量），显式命令同样跳过
+            if (connector.checkinEligible !== undefined && !connector.checkinEligible(account))
+                continue;
             const credential = await freshCredential(connector, account, ctx.signal);
             // 显式命令允许重试当天的终态失败（重登后立刻生效）
             const outcome = await checkinAccount(connector, credential, ctx.signal, { force: true });

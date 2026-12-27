@@ -10,7 +10,7 @@ import { connectorIds, findConnector } from "../core/registry.ts";
 import { listAccounts } from "../core/vault.ts";
 import { displayLabel } from "../core/secrets.ts";
 
-export const SUBCOMMANDS = ["status", "login", "import", "use", "checkin", "models", "doctor", "logout", "share", "key", "pool"] as const;
+export const SUBCOMMANDS = ["status", "login", "import", "use", "checkin", "models", "doctor", "logout", "share", "key", "pool", "growth"] as const;
 
 export interface CompletionItem {
   value: string;
@@ -18,16 +18,19 @@ export interface CompletionItem {
 }
 
 const PLATFORM_SUBCOMMANDS: ReadonlySet<string> = new Set(["login", "import", "use", "checkin", "models", "logout", "share"]);
+const GROWTH_ACTIONS: readonly string[] = ["status", "tasks", "streak", "travel"];
 
 /** 某个子命令在第 depth 个参数位上可选的值。 */
 function poolFor(sub: string, depth: number, before: readonly string[]): string[] {
   if (depth === 1) {
     if (sub === "key") return connectorIds().filter((id) => id.startsWith("workbuddy"));
+    if (sub === "growth") return ["workbuddy"];
     if (sub === "checkin") return [...connectorIds(), "--all"];
     if (PLATFORM_SUBCOMMANDS.has(sub)) return connectorIds();
     return [];
   }
   if (depth === 2 && sub === "share") return ["on", "off"];
+  if (depth === 2 && sub === "growth") return [...GROWTH_ACTIONS];
   // use / logout 的账号位：只给 status 里显示的前 6 位，不要求完整 accountId
   if (depth === 2 && (sub === "use" || sub === "logout")) {
     const connector = findConnector(before[1] ?? "");

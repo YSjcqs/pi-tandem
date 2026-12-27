@@ -267,3 +267,13 @@ export function keyNotFound(reason, candidates) {
         : `（候选：${candidates.map((candidate) => scrub(candidate)).join("、")}）`;
     return `提取 at-rest 密钥失败：${scrub(reason)}${paths}`;
 }
+// —— `/tandem growth` ——
+export function growthHeader() {
+    return "tandem · 成长中心";
+}
+export function growthNotSupported(name) {
+    return `${name} 没有个人成长体系（成长中心仅国内个人账号）`;
+}
+export function growthUsage() {
+    return "用法：/tandem growth workbuddy [status|tasks|streak|travel]";
+}

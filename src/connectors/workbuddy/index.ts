@@ -5,7 +5,7 @@ import type { Connector, Credential, LoginContext, Result } from "../../core/typ
 import { checkinAccount, fetchCredits, refreshToken } from "./billing.ts";
 import { fetchCatalog } from "./catalog.ts";
 import { discoverDesktop } from "./discover.ts";
-import { HOSTS, regionOf, type Region } from "./facts.ts";
+import { HOSTS, regionOf, str, type Region } from "./facts.ts";
 import { forgetLogin, isAllowedLoginUrl, pollLogin, startLogin } from "./oauth.ts";
 import { workbuddyWire } from "./wire.ts";
 
@@ -55,6 +55,8 @@ export function createWorkbuddyConnector(region: Region): Connector {
     refresh: (credential, signal) => refreshToken(credential, signal),
     catalog: (credential, signal) => fetchCatalog(credential, signal),
     checkin: (credential, signal) => checkinAccount(credential, signal),
+    // 企业账号无个人成长体系：不发起签到，也不计入签到数量
+    checkinEligible: (credential) => str(credential, "enterpriseId") === "",
     usage: (credential, signal) => fetchCredits(credential, signal),
     wire: workbuddyWire,
   };

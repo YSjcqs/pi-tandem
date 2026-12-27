@@ -250,3 +250,18 @@ test("use / logout 也接受 status 显示的掩码标签名", async () => {
   assert.match(r.lastNotice().text, /已从 tandem 移除/u, `应能解析含空格的完整显示名 ${shown}`);
   assert.equal(listAccounts(trae.id).some((a) => a.accountId === "mask1234567890"), false);
 });
+
+test("growth: 非 workbuddy 平台无成长体系；企业账号跳过", async () => {
+  // 非 workbuddy 平台
+  let r = await run("growth minimax");
+  assert.match(r.lastNotice().text, /没有个人成长体系/u);
+  // workbuddy 企业账号：跳过且不发请求
+  const wb = findConnector("workbuddy");
+  saveAccount(wb.id, { ...cred("entgrowth1", "Ent"), extra: { enterpriseId: "ent-1", uid: "u1" } });
+  r = await run("growth workbuddy status");
+  assert.match(r.lastNotice().text, /企业账号/u);
+  assert.match(r.lastNotice().text, /已跳过/u);
+  // 未知 action
+  r = await run("growth workbuddy foo");
+  assert.match(r.lastNotice().text, /用法/u);
+});

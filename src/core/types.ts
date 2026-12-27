@@ -150,6 +150,8 @@ export interface Connector {
   refresh?(cred: Credential, signal?: AbortSignal): Promise<Result<Credential>>;
   catalog(cred: Credential, signal?: AbortSignal): Promise<Result<CatalogEntry[]>>;
   checkin?(cred: Credential, signal?: AbortSignal): Promise<CheckinOutcome>;
+  /** 该账号是否参与每日签到（企业账号不参与、也不计入签到数量）；缺省 = 都参与。 */
+  checkinEligible?(cred: Credential): boolean;
   usage?(cred: Credential, signal?: AbortSignal): Promise<UsageSnapshot>;
   wire: Wire;
 }

@@ -348,3 +348,17 @@ export function keyNotFound(reason: string, candidates: readonly string[]): stri
     : `（候选：${candidates.map((candidate) => scrub(candidate)).join("、")}）`;
   return `提取 at-rest 密钥失败：${scrub(reason)}${paths}`;
 }
+
+// —— `/tandem growth` ——
+
+export function growthHeader(): string {
+  return "tandem · 成长中心";
+}
+
+export function growthNotSupported(name: string): string {
+  return `${name} 没有个人成长体系（成长中心仅国内个人账号）`;
+}
+
+export function growthUsage(): string {
+  return "用法：/tandem growth workbuddy [status|tasks|streak|travel]";
+}

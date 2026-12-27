@@ -301,3 +301,32 @@ test("checkin: 同因重复失败通知去重（非终态）", async () => {
   assert.equal(calls, 2, "非终态失败仍允许重试");
   assert.equal(notices.length, 1, "但同一原因只通知一次");
 });
+
+test("scheduler: 企业账号不发起签到、不计入签到数量", async () => {
+  const { CheckinScheduler } = await import("../src/core/scheduler.ts");
+  const { saveAccount } = await import("../src/core/vault.ts");
+  const { setRecord, recordKey, beijingDay } = await import("../src/core/state.ts");
+  let calls = 0;
+  const connector = {
+    id: "ent", name: "Ent", hosts: [], credentialMode: "mirror",
+    capabilities: { checkin: true },
+    checkinEligible: (cred) => !cred.extra.enterpriseId,
+    checkin: async () => { calls += 1; return { state: "claimed", message: "ok" }; },
+    wire: { api: "openai-completions", baseUrl: () => "", authHeaders: () => ({}) },
+  };
+  // 一个企业号、一个个人号
+  saveAccount(connector.id, { accountId: "ent1", label: "E", accessToken: "t", source: "login", extra: { enterpriseId: "ent-1" } });
+  saveAccount(connector.id, { accountId: "per1", label: "P", accessToken: "t", source: "login", extra: {} });
+  const statuses = [];
+  const scheduler = new CheckinScheduler({
+    connectors: [connector], auto: false, quiet: true, recheck: false,
+    notify: () => {}, setStatus: (_k, t) => statuses.push(t),
+  });
+  await scheduler.runOnce();
+  assert.equal(calls, 1, "只签个人号，企业号不发请求");
+  assert.equal(scheduler.summary(), "签到 1/1", "总账只数个人号");
+  // 给个人号补记录后，企业号仍不影响 done
+  setRecord(recordKey(connector.id, "per1"), { day: beijingDay(), state: "claimed", message: "ok", at: Date.now() });
+  assert.equal(scheduler.summary(), "签到 1/1");
+  assert.equal(calls, 1);
+});

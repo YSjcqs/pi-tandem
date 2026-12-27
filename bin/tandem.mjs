@@ -46,7 +46,11 @@ async function commandCheckin() {
   const tasks = [];
   for (const connector of connectors) {
     if (connector.checkin === undefined) continue;
-    for (const account of listAccounts(connector.id)) tasks.push({ connector, account });
+    for (const account of listAccounts(connector.id)) {
+      // 企业账号不参与签到（也不计入数量）
+      if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) continue;
+      tasks.push({ connector, account });
+    }
   }
   if (tasks.length === 0) {
     console.log(fmt.noCheckinAccounts());

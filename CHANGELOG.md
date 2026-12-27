@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.13
+
+- WorkBuddy growth center (domestic personal accounts only):
+  - `/tandem growth workbuddy [status|tasks|streak|travel]` — read-only overview,
+    claim already-completed task rewards, streak (makeup/redeem/lottery), cat travel.
+  - Deliberately does NOT forge behavior events to light up unfinished tasks
+    (cheating risk); unfinished/locked tasks are reported as skipped.
+- Enterprise accounts are fully excluded from check-in: never sent a check-in
+  request, not counted in the check-in totals (footer, /tandem status, CLI), and
+  never eligible for the growth center. Enterprise credit query already uses the
+  enterprise endpoint.
+- 138 tests.
+
 ## 0.1.12
 
 - README rewritten for end users: install section keeps only the
