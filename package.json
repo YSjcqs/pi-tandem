@@ -1,7 +1,7 @@
 {
   "name": "@ysjcqs/pi-tandem",
-  "version": "0.1.11",
-  "description": "Bridge local AI agent logins into Pi: unified credentials, daily check-ins, and model sessions",
+  "version": "0.1.12",
+  "description": "Pi extension bridging WorkBuddy / MiniMax Code / Trae CN accounts into Pi — unified credentials, daily check-in, credits, multi-account model sessions",
   "keywords": [
     "pi-package",
     "pi-extension",

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.12
+
+- README rewritten for end users: install section keeps only the
+  `pi install npm:@ysjcqs/pi-tandem` command; removed development progress,
+  test counts, local-dev, directory-tree, build and verification sections.
+- package.json description rewritten with platform and feature keywords
+  (WorkBuddy / MiniMax Code / Trae CN, check-in, credits, multi-account) to
+  rank better in npm relevance for the pi.dev/packages gallery.
+
+# Changelog
+
 ## 0.1.11
 
 Multi-angle review (protocol-diff against all 5 connect/ references, correctness,
