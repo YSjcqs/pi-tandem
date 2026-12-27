@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9
+
+- Fix: `/tandem logout <platform> <account>` rejected the 6-char id shown by
+  `/tandem status` because it only accepted the full accountId. use/logout now
+  share one resolver (exact id > unique prefix > label); ambiguous prefixes are
+  refused instead of guessing.
+- Argument completion for `use` / `logout` account position now offers the
+  6-char ids with masked display names, never the full accountId.
+- Logout success message includes the account name; docs updated to match.
+- 124 tests.
+
 ## 0.1.8
 
 - Fix: repeated check-in warnings on every Pi start. Credential-class failures

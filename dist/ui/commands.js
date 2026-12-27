@@ -254,6 +254,16 @@ async function importCommand(deps, id, ctx) {
         }
     }
 }
+/** use / logout 共用的账号解析：精确 id > 唯一前缀 > 标签。歧义时不猜（返回 undefined）。 */
+function resolveAccount(accounts, wanted) {
+    if (wanted === undefined || wanted === "")
+        return undefined;
+    const exact = accounts.find((account) => account.accountId === wanted);
+    if (exact !== undefined)
+        return exact;
+    const matches = accounts.filter((account) => account.accountId.startsWith(wanted) || account.label === wanted);
+    return matches.length === 1 ? matches[0] : undefined;
+}
 async function useCommand(deps, id, wanted, ctx) {
     const connector = requireConnector(id, ctx);
     if (connector === undefined)
@@ -275,7 +285,7 @@ async function useCommand(deps, id, wanted, ctx) {
             return;
         target = accounts[index]?.accountId;
     }
-    const found = accounts.find((account) => account.accountId === target || account.accountId.startsWith(target ?? "") || account.label === target);
+    const found = resolveAccount(accounts, target);
     if (found === undefined) {
         ctx.ui.notify(fmt.accountNotFound(target ?? ""), "warning");
         return;
@@ -366,13 +376,17 @@ function logoutCommand(deps, id, wanted, ctx) {
     const connector = requireConnector(id, ctx);
     if (connector === undefined)
         return;
-    const target = wanted ?? activeAccountId(connector.id);
-    if (target === undefined || !removeAccount(connector.id, target)) {
-        ctx.ui.notify(fmt.logoutNotFound(target ?? "(无)"), "warning");
+    const accounts = listAccounts(connector.id);
+    // 与 status 显示口径一致：既能用完整 id，也能用显示的前 6 位或标签
+    const found = wanted === undefined
+        ? accounts.find((account) => account.accountId === activeAccountId(connector.id))
+        : resolveAccount(accounts, wanted);
+    if (found === undefined || !removeAccount(connector.id, found.accountId)) {
+        ctx.ui.notify(fmt.logoutNotFound(wanted ?? "(无)"), "warning");
         return;
     }
     deps.scheduler.refreshStatus();
-    ctx.ui.notify(fmt.logoutSuccess(connector.name), "info");
+    ctx.ui.notify(fmt.logoutSuccess(connector.name, found.label, found.accountId), "info");
 }
 async function shareCommand(deps, id, mode, ctx) {
     const connector = requireConnector(id, ctx);

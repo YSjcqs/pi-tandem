@@ -141,7 +141,7 @@ test("format: 单条消息", () => {
   assert.equal(fmt.importNothing("Trae"), "没有发现 Trae 的本机登录态");
   assert.equal(fmt.importSuccess(["a****b · 111111", "c****d · 222222"]), "已导入 2 个账号：a****b · 111111、c****d · 222222");
   assert.equal(fmt.switchSuccess("Trae", "zewanhuang", "44cb8ecd18e5d577"), "已切换 Trae 的活跃账号为 z****g · 44cb8e");
-  assert.equal(fmt.logoutSuccess("Trae"), "已从 tandem 移除 Trae 的账号（其他客户端的登录态未改动）");
+  assert.equal(fmt.logoutSuccess("Trae", "Alice", "abc123"), "已从 tandem 移除 Trae 的账号 A***e · abc123（其他客户端的登录态未改动）");
   assert.equal(fmt.logoutNotFound("(无)"), "找不到要移除的账号：(无)");
   assert.equal(fmt.catalogFailed("503"), "拉取模型目录失败：503");
 });

@@ -182,18 +182,28 @@ test("补全：所有子命令与关键组合都给完整参数文本", async ()
   assert.equal(argumentCompletions("key ").some((i) => i.value === "key trae"), false, "key 只给 workbuddy 系");
 });
 
-test("use 支持 accountId 前缀与标签；logout 只认精确 accountId", async () => {
+test("use / logout 共用解析：支持 accountId 前缀与标签，歧义前缀拒绝", async () => {
   const trae = findConnector("trae");
   saveAccount(trae.id, cred("abc123", "A"));
   let r = await run("use trae abc");
   assert.match(r.lastNotice().text, /已切换/u, "前缀可解析");
   r = await run("use trae A");
   assert.match(r.lastNotice().text, /已切换/u, "标签可解析");
+  // 与 status 显示口径一致：前 6 位就能 logout
   r = await run("logout trae abc");
-  assert.match(r.lastNotice().text, /找不到要移除的账号/u, "logout 不支持前缀");
-  r = await run("logout trae abc123");
-  assert.match(r.lastNotice().text, /已从 tandem 移除/u);
-  assert.equal(listAccounts(trae.id).some((a) => a.accountId === "abc123"), false, "精确 id 才能移除");
+  assert.match(r.lastNotice().text, /已从 tandem 移除/u, "logout 支持唯一前缀");
+  assert.match(r.lastNotice().text, /abc123/u, "成功文案要带账号 id，便于确认删了哪个");
+  assert.equal(listAccounts(trae.id).some((a) => a.accountId === "abc123"), false);
+  // 歧义前缀不能乱删
+  saveAccount(trae.id, cred("abc999", "B"));
+  saveAccount(trae.id, cred("abc888", "C"));
+  const before = listAccounts(trae.id).length;
+  r = await run("logout trae abc");
+  assert.match(r.lastNotice().text, /找不到要移除的账号/u, "多个匹配时不猜");
+  assert.equal(listAccounts(trae.id).length, before, "歧义时一个都不能删");
+  r = await run("logout trae B");
+  assert.match(r.lastNotice().text, /已从 tandem 移除/u, "标签也能删");
+  assert.equal(listAccounts(trae.id).length, before - 1);
 });
 
 test("checkin 未知平台：不能当成「没有可签到的账号」蒙混过关", async () => {
@@ -208,4 +218,16 @@ test("status 总览：未登录的平台不出现在列表里", async () => {
   assert.match(text, /tandem · 平台总览/u);
   assert.doesNotMatch(text, /WorkBuddy AI \(Global\)/u, "未登录平台不显示");
   assert.doesNotMatch(text, /未登录（/u);
+});
+
+test("补全：use / logout 的账号位只给前 6 位，不需要完整 accountId", async () => {
+  const trae = findConnector("trae");
+  saveAccount(trae.id, cred("abcdef1234567890", "Alice"));
+  const items = argumentCompletions("logout trae ");
+  assert.ok(items !== null);
+  assert.ok(items.some((i) => i.value === "logout trae abcdef"));
+  assert.equal(items.some((i) => i.value === "logout trae abcdef1234567890"), false, "不暴露完整 id");
+  assert.ok(items.some((i) => /A\*\*\*e/u.test(i.label)), "label 用掩码显示名");
+  const useItems = argumentCompletions("use trae ");
+  assert.ok(useItems !== null && useItems.some((i) => i.value === "use trae abcdef"));
 });

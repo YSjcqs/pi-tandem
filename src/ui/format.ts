@@ -270,8 +270,8 @@ export function switchSuccess(name: string, label: string, accountId: string): s
   return `已切换 ${name} 的活跃账号为 ${accountName(label, accountId)}`;
 }
 
-export function logoutSuccess(name: string): string {
-  return `已从 tandem 移除 ${name} 的账号（其他客户端的登录态未改动）`;
+export function logoutSuccess(name: string, label: string, accountId: string): string {
+  return `已从 tandem 移除 ${name} 的账号 ${accountName(label, accountId)}（其他客户端的登录态未改动）`;
 }
 
 export function logoutNotFound(target: string): string {

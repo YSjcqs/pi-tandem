@@ -1,6 +1,6 @@
 {
   "name": "@ysjcqs/pi-tandem",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Bridge local AI agent logins into Pi: unified credentials, daily check-ins, and model sessions",
   "keywords": [
     "pi-package",

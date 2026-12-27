@@ -208,8 +208,8 @@ export function importSuccess(labels) {
 export function switchSuccess(name, label, accountId) {
     return `已切换 ${name} 的活跃账号为 ${accountName(label, accountId)}`;
 }
-export function logoutSuccess(name) {
-    return `已从 tandem 移除 ${name} 的账号（其他客户端的登录态未改动）`;
+export function logoutSuccess(name, label, accountId) {
+    return `已从 tandem 移除 ${name} 的账号 ${accountName(label, accountId)}（其他客户端的登录态未改动）`;
 }
 export function logoutNotFound(target) {
     return `找不到要移除的账号：${target}`;
