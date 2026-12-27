@@ -299,3 +299,21 @@ test("billing: 积分明细缺剩余字段时给原因，不把空明细折成 0
     globalThis.fetch = original;
   }
 });
+
+test("signin status: 今日 status 2 也判为可领（客户端「签到得 400」按钮）", async () => {
+  const { fetchSigninStatus } = await import("../src/connectors/minimax/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    base_resp: { status_code: 0, status_msg: "ok" },
+    data: { days: [{ day_no: 2, status: 2, is_today: true, points: 400 }] },
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const r = await fetchSigninStatus({ accountId: "s", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(r.ok, true);
+    assert.ok(r.ok && r.value.claimableToday === true, "status 2 必须可领");
+    assert.ok(r.ok && r.value.claimedToday === false);
+    assert.equal(r.ok ? r.value.todayPoints : undefined, 400);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

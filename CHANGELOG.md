@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.7
+
+- Startup: the async factory no longer awaits network catalog refreshes. Providers
+  are filled from the local catalog snapshot immediately, and syncCatalog runs in
+  the background with an 8s per-platform timeout. Auto check-in was already async.
+- Fix: MiniMax Code check-in reported "当前没有可领取的签到" while the client still
+  offered "签到得 400". Today's `status: 2` is claimable (1 = claimable, 3 =
+  claimed, measured on a live account). Also `unavailable` is no longer a
+  terminal replay state, so an explicit `/tandem checkin` retries upstream while
+  automatic check-in still skips it.
+- Fix: WorkBuddy failure text is scoped to the actual call (签到状态查询 / 签到请求 /
+  积分查询 / 续期) instead of always saying 计费接口不可用, so a failed check-in
+  does not look like a billing problem.
+- 121 tests.
+
 ## 0.1.6
 
 - Fix: Trae models disappeared with "Could not refresh trae; showing cached models."

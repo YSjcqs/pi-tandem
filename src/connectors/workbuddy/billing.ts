@@ -86,6 +86,7 @@ async function billingWithFallback(
   credential: Credential,
   paths: readonly string[],
   signal: AbortSignal | undefined,
+  label: string = "计费",
 ): Promise<Result<BillingAnswer>> {
   let lastAnswer: BillingAnswer | undefined;
   let networkFailures = 0;
@@ -116,7 +117,7 @@ async function billingWithFallback(
   const detail = lastAnswer === undefined
     ? `网络错误或超时 ${networkFailures} 次`
     : `http ${lastAnswer.status}，可能是网关/WAF 拦截`;
-  return { ok: false, reason: `计费接口不可用（${detail}）`, retryable: true };
+  return { ok: false, reason: `${label}接口不可用（${detail}）`, retryable: true };
 }
 
 /** 上游把明细包在 `Response.Data` 里（两层信封）；取不到就原样返回。 */
@@ -138,7 +139,7 @@ export function parseStatus(data: Record<string, unknown>): CheckinStatus {
 }
 
 export async function fetchCheckinStatus(credential: Credential, signal?: AbortSignal): Promise<Result<CheckinStatus>> {
-  const result = await billingWithFallback(credential, CHECKIN_STATUS_PATHS, signal);
+  const result = await billingWithFallback(credential, CHECKIN_STATUS_PATHS, signal, "签到状态查询");
   if (!result.ok) return result;
   const answer = result.value;
   if (answer.status === 401) return { ok: false, reason: "登录态失效（http 401），需要重新登录该账号", fatal: true };
@@ -152,7 +153,7 @@ export async function fetchCheckinStatus(credential: Credential, signal?: AbortS
 }
 
 export async function claimDaily(credential: Credential, signal?: AbortSignal): Promise<Result<ClaimResult>> {
-  const result = await billingWithFallback(credential, [DAILY_CHECKIN_PATH], signal);
+  const result = await billingWithFallback(credential, [DAILY_CHECKIN_PATH], signal, "签到请求");
   if (!result.ok) return result;
   const answer = result.value;
   if (answer.status === 401) return { ok: false, reason: "签到请求被拒（http 401），登录态已失效", fatal: true };
@@ -241,7 +242,7 @@ function balanceOfEnterprise(data: Record<string, unknown>): number | undefined 
 /** 查剩余积分（只读、不花钱）。读不到给原因，不给 0。 */
 export async function fetchCredits(credential: Credential, signal?: AbortSignal): Promise<UsageSnapshot> {
   const enterprise = str(credential, "enterpriseId") !== "";
-  const result = await billingWithFallback(credential, [enterprise ? ENTERPRISE_CREDITS_PATH : CREDITS_PATH], signal);
+  const result = await billingWithFallback(credential, [enterprise ? ENTERPRISE_CREDITS_PATH : CREDITS_PATH], signal, "积分查询");
   if (!result.ok) return { unit: "积分", reason: result.reason };
   const answer = result.value;
   if (answer.status >= 400 || answer.code !== 0) {

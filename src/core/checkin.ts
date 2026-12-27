@@ -32,7 +32,10 @@ export async function checkinAccount(
   const day = beijingDay();
   return withFileLock(lockPath(`checkin-${connector.id}-${credential.accountId}`), async () => {
     const record = getRecord(key);
-    if (record !== undefined && record.day === day && record.state !== "failed") {
+    // claimed/already 是终态，今天不再发请求；unavailable 是「上游当时没有活动/不可领」，
+    // 状态可能变化（活动开始、status 2→1），显式命令或补签时允许再查一次。
+    if (record !== undefined && record.day === day
+      && (record.state === "claimed" || record.state === "already")) {
       return replay(record.state, record.message);
     }
     const outcome = await connector.checkin!(credential, signal ?? AbortSignal.timeout(60_000));

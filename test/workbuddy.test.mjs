@@ -408,3 +408,18 @@ test("billing: 资源包条目缺剩余字段时给原因，不把空明细折�
     globalThis.fetch = original;
   }
 });
+
+test("billing: 签到状态与积分失败文案按调用场景区分，不再都叫「计费接口」", async () => {
+  const { checkinAccount, fetchCredits } = await import("../src/connectors/workbuddy/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html>401 Authorization Required</html>", { status: 401 });
+  const cred = { accountId: "label-test", label: "A", accessToken: "t", source: "login", extra: {} };
+  try {
+    const outcome = await checkinAccount(cred, AbortSignal.timeout(5000));
+    assert.match(outcome.reason ?? "", /签到状态查询接口不可用/u, "签到失败不能报成计费接口");
+    const usage = await fetchCredits(cred, AbortSignal.timeout(5000));
+    assert.match(usage.reason ?? "", /积分查询接口不可用/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

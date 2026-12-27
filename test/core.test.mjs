@@ -254,3 +254,24 @@ test("pi-auth: 清理 auth.json 里旧同 id 实现的 oauth 凭据（不碰 api
   const second = dropStaleOAuthCredentials(["workbuddy"]);
   assert.deepEqual(second.removed, [], "幂等：第二次无操作");
 });
+
+test("checkin: unavailable 不是终态，显式命令允许再查一次上游", async () => {
+  let calls = 0;
+  const connector = {
+    id: "recheck", name: "Recheck", hosts: [], credentialMode: "mirror",
+    capabilities: {},
+    checkin: async () => {
+      calls += 1;
+      return calls === 1
+        ? { state: "unavailable", reason: "当前没有可领取的签到" }
+        : { state: "claimed", gained: 400, message: "签到成功，今日 +400 积分" };
+    },
+    wire: { api: "openai-completions", baseUrl: () => "", authHeaders: () => ({}) },
+  };
+  const credential = { accountId: "r1", label: "A", accessToken: "t", source: "login", extra: {} };
+  assert.equal((await checkinAccount(connector, credential)).state, "unavailable");
+  assert.equal((await checkinAccount(connector, credential)).state, "claimed", "第二次要真的重试上游");
+  assert.equal(calls, 2);
+  assert.equal((await checkinAccount(connector, credential)).state, "claimed");
+  assert.equal(calls, 2, "claimed 才是终态，不再请求");
+});

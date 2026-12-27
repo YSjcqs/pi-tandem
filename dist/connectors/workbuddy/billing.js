@@ -40,7 +40,7 @@ function billingHeaders(credential) {
  * 依次试基址/路径，只对**网关层失败**（404/405/5xx/非 JSON）换下一个候选；
  * 401 和业务码是真实答案，换基址只会把同一个答案再问一遍。
  */
-async function billingWithFallback(credential, paths, signal) {
+async function billingWithFallback(credential, paths, signal, label = "计费") {
     let lastAnswer;
     let networkFailures = 0;
     for (const base of billingBases(credential)) {
@@ -71,7 +71,7 @@ async function billingWithFallback(credential, paths, signal) {
     const detail = lastAnswer === undefined
         ? `网络错误或超时 ${networkFailures} 次`
         : `http ${lastAnswer.status}，可能是网关/WAF 拦截`;
-    return { ok: false, reason: `计费接口不可用（${detail}）`, retryable: true };
+    return { ok: false, reason: `${label}接口不可用（${detail}）`, retryable: true };
 }
 /** 上游把明细包在 `Response.Data` 里（两层信封）；取不到就原样返回。 */
 function innerData(data) {
@@ -91,7 +91,7 @@ export function parseStatus(data) {
     };
 }
 export async function fetchCheckinStatus(credential, signal) {
-    const result = await billingWithFallback(credential, CHECKIN_STATUS_PATHS, signal);
+    const result = await billingWithFallback(credential, CHECKIN_STATUS_PATHS, signal, "签到状态查询");
     if (!result.ok)
         return result;
     const answer = result.value;
@@ -106,7 +106,7 @@ export async function fetchCheckinStatus(credential, signal) {
     return { ok: true, value: parseStatus(innerData(answer.data)) };
 }
 export async function claimDaily(credential, signal) {
-    const result = await billingWithFallback(credential, [DAILY_CHECKIN_PATH], signal);
+    const result = await billingWithFallback(credential, [DAILY_CHECKIN_PATH], signal, "签到请求");
     if (!result.ok)
         return result;
     const answer = result.value;
@@ -196,7 +196,7 @@ function balanceOfEnterprise(data) {
 /** 查剩余积分（只读、不花钱）。读不到给原因，不给 0。 */
 export async function fetchCredits(credential, signal) {
     const enterprise = str(credential, "enterpriseId") !== "";
-    const result = await billingWithFallback(credential, [enterprise ? ENTERPRISE_CREDITS_PATH : CREDITS_PATH], signal);
+    const result = await billingWithFallback(credential, [enterprise ? ENTERPRISE_CREDITS_PATH : CREDITS_PATH], signal, "积分查询");
     if (!result.ok)
         return { unit: "积分", reason: result.reason };
     const answer = result.value;

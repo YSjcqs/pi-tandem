@@ -219,3 +219,22 @@ perf-arch（架构/性能/安全）。**不重复已修项**，本轮按发现�
 
 同时把 `refreshModels` 的 catalog 失败改为「保留上一份目录、不抛」，避免单账号接口异常
 让整个 provider 被 Pi 标成刷新失败。118 项测试通过。
+
+## 0.1.7 启动性能与签到实测复盘
+
+用户反馈启动变慢、希望签到异步，以及 MiniMax 客户端还有「签到得 400」但 tandem 报
+「当前没有可领取的签到」。实测结论：
+
+- 签到本来就不阻塞：`session_start` 的 `start()` 不 await，2 个待签账号并发共 872ms。
+  真正阻塞的是工厂里的 `await Promise.allSettled(syncCatalog)`，实测 627ms
+  （trae 39ms / minimax 488ms / workbuddy 626ms，并发取最慢）。Pi 会 await async 工厂，
+  所以改为 `void` 后台刷新；provider 已由自有快照即时填充模型，不损失启动可用性。
+- MiniMax `/signin/status` 今日返回 `{day_no:2,status:2,is_today:true}`，客户端按钮正是
+  对应 status 2；参考实现只认 1/3 同样漏判。实测 `POST /signin/claim` 领到 +400 后变 3，
+  重复 claim 是幂等成功（同一天不再给）。status 2 归入 claimable。
+- 本地记录把误判的 `unavailable` 当终态 replay，导致手动 `/tandem checkin` 也不重试。
+  修为仅 claimed/already 是终态；自动签到的 pendingTasks 仍跳过 unavailable。
+- 警告里的「计费接口不可用（http 401）」其实是签到状态查询走了同一计费网关的通用文案，
+  按调用场景区分后不再误导。
+
+121 项测试通过、typecheck 0 错误。

@@ -68,8 +68,9 @@ export async function fetchSigninStatus(credential: Credential, signal?: AbortSi
   return {
     ok: true,
     value: {
+      // status 3 = 已领；1 = 可领；2 = 今日可领（客户端「签到得 400」按钮对应此状态，实测）；0/其它 = 不可领
       claimedToday: status === 3,
-      claimableToday: status === 1,
+      claimableToday: status === 1 || status === 2,
       ...(points === undefined ? {} : { todayPoints: points }),
       days: days.length,
     },

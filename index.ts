@@ -91,7 +91,9 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
 
   const configured = CONNECTORS.filter((connector) => listAccounts(connector.id).length > 0);
   for (const connector of configured) ensureProvider(connector);
-  await Promise.allSettled(configured.map((connector) => syncCatalog(connector)));
+  // 启动不等网络：provider 已用自有快照填充模型，目录刷新放后台（各平台独立超时，失败保留快照）。
+  // Pi 会 await 这个 async 工厂，所以这里绝不能 await 任何联网动作。
+  void Promise.allSettled(configured.map((connector) => syncCatalog(connector, AbortSignal.timeout(STARTUP_CATALOG_TIMEOUT_MS))));
 
   let current: ExtensionContext | undefined;
   /** 状态栏右侧：当前使用账号（掩码） + 积分（只在会话用 tandem 模型时显示）。 */
