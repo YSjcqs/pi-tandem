@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.15
+
+Pre-release review fixes (three reviewers, all OK with notes):
+
+- CLI status now has a real regression test for the enterprise label; growth
+  streak tests actually exercise the missed-day/no-card and unlocked-tier branches.
+- growthCall no longer treats a non-JSON 200 as business success; sends the
+  Client UA / X-User-Id / X-Domain headers; supports the flat
+  `redemption_status.tier_X_status` shape and tier credit fallback.
+- Enterprise status label reads "企业账号（不参与签到）"; README documents the
+  conservative enterpriseId filter and the upstream counter-evidence
+  (personal accounts carrying a stale enterpriseId need a fresh import/login).
+- Docs: PROTOCOL-AUDIT §9 (enterprise + growth tradeoffs), REVIEW release notes,
+  DESIGN test count / state text drift fixed.
+- 144 tests.
+
 ## 0.1.14
 
 - Enterprise accounts are labeled explicitly as "企业账号" in `/tandem status`

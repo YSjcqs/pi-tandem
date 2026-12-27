@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -329,4 +329,26 @@ test("scheduler: 企业账号不发起签到、不计入签到数量", async () 
   setRecord(recordKey(connector.id, "per1"), { day: beijingDay(), state: "claimed", message: "ok", at: Date.now() });
   assert.equal(scheduler.summary(), "签到 1/1");
   assert.equal(calls, 1);
+});
+
+test("cli: 企业账号在 status 标注且不参与 checkin", () => {
+  const cli = join(process.cwd(), "bin", "tandem.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "tandem-cli-ent-"));
+  mkdirSync(join(dir, "tandem"), { recursive: true });
+  writeFileSync(join(dir, "tandem", "credentials.json"), JSON.stringify({
+    version: 1,
+    platforms: {
+      workbuddy: {
+        active: "entacc123",
+        accounts: {
+          entacc123: { accountId: "entacc123", label: "Ent", accessToken: "t", source: "login", extra: { enterpriseId: "ent-1" } },
+        },
+      },
+    },
+  }));
+  const run = (...args) => execFileSync(process.execPath, ["--experimental-strip-types", cli, ...args], {
+    encoding: "utf8", timeout: 60_000, env: { ...process.env, PI_CODING_AGENT_DIR: dir },
+  });
+  assert.match(run("status"), /企业账号/u, "CLI status 必须标注企业账号");
+  assert.match(run("checkin", "--all"), /没有可签到的账号/u, "企业账号不发签到请求");
 });

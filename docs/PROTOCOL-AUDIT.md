@@ -169,3 +169,22 @@ README「各平台使用说明」补了「快照会过期」一节。
 | 只有本机实测、无外部佐证 | §6 的逐账号排除过程、两个快照 token 不一致、`retryable/terminal/force` 状态机 |
 
 社区源码是第三方逆向，有版本/日期局限；上述佐证用于印证协议事实，不替代官方文档。
+
+## 9. 0.1.13/0.1.14：企业账号与成长中心（与参考实现的取舍）
+
+- 参考 `connect/magpie-workbuddy-growth` 的 `supportsGrowth()` 明确「成长体系仅国内个人账号」，
+  `diskAccounts()` / `daily.mjs` 都在读账号时用 `if (a.enterpriseId) continue` 过滤企业号。
+  我们据此把 `checkinEligible` 设为「`enterpriseId` 为空」，并在 scheduler 的
+  pendingTasks/todayDone/todayTotal/countTerminalFailures、扩展与 CLI 的 checkin/status、
+  `supportsGrowth()` 全部统一跳过：`44cb8e`（企业 SSO 域 + JWT enterprise_id）不再发起签到、
+  不计入 `签到 N/N`、不进入成长中心，总览标注「企业账号（不参与签到）」。
+- **已知取舍与反证**：`connect/dsh-connect-workbuddy` 5.43.x（#501/#504、PR #508）主张
+  `enterpriseId` 只是提示字段，个人号可能带陈旧/上游分配值，应以 `fetchCheckinStatus().active`
+  为权威、不再提前按 enterprise 过滤。我们按用户「企业账号不要发起签到」的明确要求选择保守硬过滤，
+  代价是这类个人号需重新 `import`/`login` 刷新字段才恢复签到；README 已写明该边界。
+- 成长中心（`src/connectors/workbuddy/growth.ts`）刻意**不做事件伪造**：
+  参考实现的 `lightUp()` / `buildEvent()` / `/v2/report` 用伪造的对话、专家使用、桌面 6 连等
+  事件去点亮未完成任务，属作弊刷积分、有封号风险。我们只领取**已完成**任务的奖励，
+  以及操作真实拥有的连登（补签/兑换/抽奖）与猫猫旅行权益；未完成/未解锁任务如实跳过。
+- 传输层按核心契约收紧：非 JSON 200 不算业务成功、补 `Client UA`/`X-User-Id`/`X-Domain` 头、
+  兼容 `redemption_status` 的数组与扁平 `tier_X_status` 两种形状。

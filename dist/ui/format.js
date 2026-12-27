@@ -40,7 +40,7 @@ export function checkinStateText(state) {
         case "unsupported":
             return "—";
         case "enterprise":
-            return "企业账号";
+            return "企业账号（不参与签到）";
     }
 }
 /** 落盘记录里的 state → 显示状态（未知值按失败处理）。 */

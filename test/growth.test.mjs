@@ -103,15 +103,87 @@ test("growth: runGrowthTravel 猫猫旅行（派出）", async () => {
   }
 });
 
-test("growth: runGrowthStreak 无补签卡时给出提示", async () => {
-  stubFetch([
-    ["/activity/growth/heatmap", (json) => json({ code: 0, data: { cells: [] } })],
+test("growth: runGrowthStreak 昨日漏签且无补签卡时给出提示、不发补签请求", async () => {
+  const y = (() => {
+    const d = new Date(Date.now() + 8 * 3600 * 1000 - 86400000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+  })();
+  const calls = stubFetch([
+    ["/activity/growth/heatmap", (json) => json({ code: 0, data: { cells: [{ date: y, score: 0 }] } })],
     ["/activity/growth/streak", (json) => json({ code: 0, data: { streak: { days: 3 }, makeup_cards: { balance: 0 }, redemption_status: {} } })],
     ["/activity/growth/lottery/summary", (json) => json({ code: 0, data: { chances: 0 } })],
   ]);
   try {
     const r = await runGrowthStreak(cred());
-    assert.equal(r.credit, 0);
+    assert.ok(r.lines.some((l) => /无补签卡/u.test(l)), "必须真的进入漏签分支并提示");
+    assert.equal(calls.some((c) => c.url.includes("/makeup-cards/use")), false, "无卡时不能发补签请求");
+  } finally {
+    globalThis.fetch = undefined;
+  }
+});
+
+test("growth: runGrowthStreak 兑换 unlocked 档位", async () => {
+  const calls = stubFetch([
+    ["/activity/growth/heatmap", (json) => json({ code: 0, data: { cells: [] } })],
+    ["/activity/growth/streak", (json) => json({ code: 0, data: {
+      streak: { days: 7 }, makeup_cards: { balance: 0 },
+      redemption_status: { tiers: [{ tier: "7d", status: "unlocked", credit: 20 }] },
+    } })],
+    ["/activity/growth/redeem", (json) => json({ code: 0, data: { credit: 20 } })],
+    ["/activity/growth/lottery/summary", (json) => json({ code: 0, data: { chances: 0 } })],
+  ]);
+  try {
+    const r = await runGrowthStreak(cred());
+    assert.equal(calls.some((c) => c.url.includes("/activity/growth/redeem")), true, "unlocked 档位要兑换");
+    assert.equal(r.credit, 20);
+  } finally {
+    globalThis.fetch = undefined;
+  }
+});
+
+test("growth: 非 JSON 200 不当作业务成功（不出现假「领取成功」）", async () => {
+  globalThis.fetch = async () => new Response("<html>WAF</html>", { status: 200 });
+  try {
+    const reports = await runGrowthTasks(cred()).catch(() => []);
+    assert.equal(reports.some((r) => /领取成功/u.test(r.message)), false);
+  } finally {
+    globalThis.fetch = undefined;
+  }
+});
+
+test("growth: 扁平 tier_7d_status 也能兑换", async () => {
+  const calls = stubFetch([
+    ["/activity/growth/heatmap", (json) => json({ code: 0, data: { cells: [] } })],
+    ["/activity/growth/streak", (json) => json({ code: 0, data: {
+      streak: { days: 7 }, makeup_cards: { balance: 0 },
+      redemption_status: { tier_7d_status: "unlocked", tier_14d_status: "locked" },
+    } })],
+    ["/activity/growth/redeem", (json) => json({ code: 0, data: { credit: 15 } })],
+    ["/activity/growth/lottery/summary", (json) => json({ code: 0, data: { chances: 0 } })],
+  ]);
+  try {
+    const r = await runGrowthStreak(cred());
+    assert.equal(calls.filter((c) => c.url.includes("/activity/growth/redeem")).length, 1, "只兑换 unlocked 的 7d");
+    assert.equal(r.credit, 15);
+  } finally {
+    globalThis.fetch = undefined;
+  }
+});
+
+test("growth: 请求头带 CLI UA 与用户身份头", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init?.headers });
+    return new Response(JSON.stringify({ code: 0, data: { tasks: [] } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    await growthStatus(cred({ domain: "www.codebuddy.cn" }));
+    const first = calls[0].headers;
+    assert.equal(first.Authorization, "Bearer tk");
+    assert.match(first["User-Agent"], /CodeBuddy/);
+    assert.equal(first["X-User-Id"], "u-123456");
+    assert.equal(first["X-Domain"], "www.codebuddy.cn");
   } finally {
     globalThis.fetch = undefined;
   }

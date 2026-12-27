@@ -258,3 +258,16 @@ web-official（Pi 官方文档 + 1.11/1.12 npm tarball）、web-community（12 �
 
 详见 `docs/PROTOCOL-AUDIT.md` §2（已修/仍缺/有意不做）、§7（官方依据）、§8（社区佐证）。
 131 项测试通过、typecheck 0 错误。
+
+## 0.1.13/0.1.14 发布前评审（企业账号 + 成长中心）
+
+三个 reviewer（企业账号覆盖/无封号风险、测试与发布一致性、文档）并行评审，结论均
+**OK with notes**，代跑 `npm test` 144/144、`typecheck` 0、`build` 前后 `git status` 为空、
+`pack --dry-run` 107 文件。
+
+发布前按发现补齐：CLI status 企业账号守护用例（原先删掉分支仍全绿）、
+补签卡分支与 unlocked/扁平档位兑换的真断言、非 JSON 200 与请求头断言、
+`growthCall` 的 `answer.json` 判定与 UA/身份头、扁平 `tier_X_status` 兼容、
+`checkinStateText("enterprise")` 文案改为「企业账号（不参与签到）」并在 README 记录
+「enterpriseId 为保守过滤、个人号带陈旧值需重新导入」的取舍与 dsh-connect-workbuddy 反证。
+详见 `docs/PROTOCOL-AUDIT.md` §9。

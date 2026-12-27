@@ -51,7 +51,7 @@ export function checkinStateText(state: CheckinState): string {
     case "unsupported":
       return "—";
     case "enterprise":
-      return "企业账号";
+      return "企业账号（不参与签到）";
   }
 }
 

@@ -28,7 +28,7 @@ test("format: 签到状态文案", () => {
   assert.equal(fmt.checkinStateText("failed"), "签到失败");
   assert.equal(fmt.checkinStateText("pending"), "未签");
   assert.equal(fmt.checkinStateText("unsupported"), "—");
-  assert.equal(fmt.checkinStateText("enterprise"), "企业账号");
+  assert.equal(fmt.checkinStateText("enterprise"), "企业账号（不参与签到）");
   assert.equal(fmt.stateFromRecord("claimed"), "claimed");
   assert.equal(fmt.stateFromRecord("weird"), "failed");
 });

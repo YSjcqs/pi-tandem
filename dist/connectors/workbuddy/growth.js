@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { isPlainObject } from "../../core/fields.js";
 import { requestJson } from "../../core/http.js";
-import { CN_CHAT_BASE, HOSTS, JSON_TIMEOUT_MS, regionOf, str } from "./facts.js";
+import { CLIENT_UA, CN_CHAT_BASE, HOSTS, JSON_TIMEOUT_MS, regionOf, str } from "./facts.js";
 const GROWTH_WRITE_GAP_MS = 1200;
 const MAX_DRAWS = 20;
 const TRAVEL_LOCATION_ID = 4;
@@ -38,6 +38,7 @@ async function growthCall(credential, method, base, path, body, extraHeaders = {
             Accept: "application/json",
             "Content-Type": "application/json",
             Authorization: `Bearer ${credential.accessToken}`,
+            "User-Agent": CLIENT_UA,
             ...(uid === "" ? {} : { "X-User-Id": uid }),
             ...(domain === "" ? {} : { "X-Domain": domain }),
             ...extraHeaders,
@@ -52,7 +53,8 @@ async function growthCall(credential, method, base, path, body, extraHeaders = {
     const msg = typeof answer.body["msg"] === "string"
         ? answer.body["msg"]
         : typeof answer.body["message"] === "string" ? answer.body["message"] : "";
-    const ok = answer.status >= 200 && answer.status < 300 && (code === 0 || code === null);
+    // 非 JSON 的 200（HTML/WAF 挑战页）绝不能按业务成功解释
+    const ok = answer.json && answer.status >= 200 && answer.status < 300 && (code === 0 || code === null);
     return { ok, status: answer.status, code, msg, data };
 }
 const chatCall = (credential, method, path, body) => growthCall(credential, method, CN_CHAT_BASE, path, body);
@@ -237,12 +239,14 @@ export async function runGrowthStreak(credential) {
             const listed = isPlainObject(tiers) && Array.isArray(tiers["tiers"]) ? tiers["tiers"] : null;
             for (const tier of TIERS) {
                 const entry = listed?.find((x) => x["tier"] === tier);
-                const status = entry !== undefined ? String(entry["status"] ?? "") : "";
+                const flat = isPlainObject(tiers) ? String(tiers[`tier_${tier}_status`] ?? "") : "";
+                const status = entry !== undefined ? String(entry["status"] ?? "") : flat;
                 if (status !== "unlocked")
                     continue;
                 const redeem = await chatCall(credential, "POST", "/activity/growth/redeem", { tier, client_token: randomUUID() });
                 if (redeem.ok) {
-                    const c = typeof redeem.data["credit"] === "number" ? redeem.data["credit"] : 0;
+                    const entryCredit = entry !== undefined && typeof entry["credit"] === "number" ? entry["credit"] : 0;
+                    const c = typeof redeem.data["credit"] === "number" ? redeem.data["credit"] : entryCredit;
                     credit += c;
                     lines.push(`兑换 ${tier}（积分+${c}）`);
                 }
