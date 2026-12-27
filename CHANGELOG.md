@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.10
+
+- Fix: WorkBuddy HTML 401 now says the account's login state expired and needs a
+  new login (retryable:false -> same-day terminal), instead of guessing WAF.
+  Verified against both billing bases, all check-in paths and the reference
+  implementation's full header set.
+- Fix: Trae auth-class failures (401 / 1001 / 4014) append an actionable
+  "re-import trae after logging in with that account" hint and mark terminal.
+- Docs: Trae credential snapshots expire when the client switches account or
+  re-logs in; PROTOCOL-AUDIT.md section 6 records the 401 attribution.
+- 126 tests.
+
 ## 0.1.9
 
 - Fix: `/tandem logout <platform> <account>` rejected the 6-char id shown by

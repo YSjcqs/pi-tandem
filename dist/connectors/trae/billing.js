@@ -48,7 +48,13 @@ export async function checkin(credential, signal) {
         return { state: "failed", reason: `签到状态返回了非 JSON（http ${status.status}）`, retryable: true };
     const code = businessCode(status.body);
     if (status.status >= 400 || code !== 0) {
-        return { state: "failed", reason: `签到状态查询失败（http ${status.status}, code ${code}）：${businessMessage(status.body)}`, retryable: status.status >= 500 };
+        const authFailed = status.status === 401 || code === 1001 || code === 4014;
+        return {
+            state: "failed",
+            reason: `签到状态查询失败（http ${status.status}, code ${code}）：${businessMessage(status.body)}${authFailed ? "；凭据已失效，需在 Trae 客户端登录该账号后重新 /tandem import trae" : ""}`,
+            retryable: !authFailed && status.status >= 500,
+            ...(authFailed ? { terminal: true } : {}),
+        };
     }
     const doc = status.body;
     const credits = typeof doc["credits"] === "number" ? doc["credits"] : undefined;

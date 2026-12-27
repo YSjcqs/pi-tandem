@@ -423,3 +423,17 @@ test("billing: 签到状态与积分失败文案按调用场景区分，不再�
     globalThis.fetch = original;
   }
 });
+
+test("billing: HTML 401 明确说登录态失效而不是 WAF 猜测", async () => {
+  const { checkinAccount } = await import("../src/connectors/workbuddy/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html>401 Authorization Required</html>", { status: 401 });
+  try {
+    const o = await checkinAccount({ accountId: "x", label: "A", accessToken: "t", source: "login", extra: { domain: "www.codebuddy.cn" } }, AbortSignal.timeout(5000));
+    assert.equal(o.state, "failed");
+    assert.match(o.reason ?? "", /该账号的登录态已失效，需重新登录/u);
+    assert.equal(o.retryable, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

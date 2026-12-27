@@ -364,3 +364,20 @@ test("billing: 额度接口 http 401 给明确原因，不填 0", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("billing: 鉴权类失败给可执行的重导入提示并标记终态", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    code: 1001, message: "We're sorry, but we are not able to authenticate you.",
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
+    assert.equal(o.state, "failed");
+    assert.match(o.reason ?? "", /重新 \/tandem import trae/u);
+    assert.equal(o.terminal, true);
+    assert.equal(o.retryable, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

@@ -70,8 +70,10 @@ async function billingWithFallback(credential, paths, signal, label = "计费") 
         return { ok: true, value: lastAnswer };
     const detail = lastAnswer === undefined
         ? `网络错误或超时 ${networkFailures} 次`
-        : `http ${lastAnswer.status}，可能是网关/WAF 拦截`;
-    return { ok: false, reason: `${label}接口不可用（${detail}）`, retryable: true };
+        : lastAnswer.status === 401
+            ? "http 401，该账号的登录态已失效，需重新登录"
+            : `http ${lastAnswer.status}，可能是网关/WAF 拦截`;
+    return { ok: false, reason: `${label}接口不可用（${detail}）`, retryable: lastAnswer?.status !== 401 };
 }
 /** 上游把明细包在 `Response.Data` 里（两层信封）；取不到就原样返回。 */
 function innerData(data) {

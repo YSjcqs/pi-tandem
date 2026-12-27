@@ -74,3 +74,23 @@
 - Trae 9074 换设备号有限重试、9004 本地短路：需要多设备号凭据实测。
 - WorkBuddy 批内退避 / Origin-Referer-UA 头补齐：属抗 WAF 打磨，不影响正确性。
 - MiniMax 多账号：参考实现亦无；改成多账号会破坏 generation 同步，**明确不做**（见 README）。
+
+## 6. 0.1.10 实测补充：401 类失败的正确归因
+
+用户反馈 `64f00e` 显示「签到状态查询接口不可用（http 401，可能是网关/WAF 拦截）」，
+但该账号今天应该已签到。真机逐项排除：
+
+- 两个基址 × 三条 billing 路径全部 http 401（HTML，APISIX）；
+- 参考实现的 `balanced` 完整头集（Origin/Referer/UA/X-Requested-With/X-CodeBuddy-Request/
+  Accept-Language）同样 401，排除「头形状/WAF」；
+- token JWT 未过期（`exp` 远大于当前），`iss` 与同域成功的 `b7b0ed` 一致，排除「跨域 token」；
+- 两个账号 uid/uin 不同，是不同上游账号，排除「同账号被挤掉会话」。
+
+**结论：这是该账号在计费网关侧的凭据失效，需重新登录该账号**，不是实现缺陷。
+文案从「可能是网关/WAF 拦截」改为「该账号的登录态已失效，需重新登录」，`retryable:false`
+落为当天终态（与参考实现 `expired` 语义一致）。
+
+Trae 侧同类核查：客户端当前登录态的 token 与 vault 里**两个**账号快照都不一致，
+即客户端重新登录过，旧快照全部失效（`code 1001` / `4014`）。这是只读镜像模式的固有边界：
+客户端切号或重登后必须重新 `import trae`。失败文案追加可执行的重导入提示并标记 terminal，
+README「各平台使用说明」补了「快照会过期」一节。
