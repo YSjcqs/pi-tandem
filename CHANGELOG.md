@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.17
+
+- Fix: Trae check-in now records and displays only the base `credits`
+  (e.g. +50), reversing 0.1.16's "gained still records the real total of 150"
+  decision. `extra_credits` is an upstream-configured optional bonus whose
+  conditions the client cannot infer; reference implementations never sum it
+  into the reward or account books. It is no longer counted or shown, so an
+  ineligible extra bonus cannot appear as if earned.
+- Remove the "claim response numbers take precedence" extension (the reference
+  explicitly says claim returns only code/message); status base credits are the
+  sole source. Add finite && >0 numeric hygiene.
+- Docs: PROTOCOL-AUDIT §10 records the MiniMax app.asar finding (official client
+  identity + action chain is what tandem lacks, not a viewed/scene parameter)
+  and the Trae upstream-configured bonus evidence; README states the base-only rule.
+- 151 tests.
+
 ## 0.1.16
 
 - Fix: MiniMax Code check-in no longer sends `/signin/claim`. That endpoint rewards
@@ -8,7 +24,7 @@
   tandem reporting "签到成功 +400" never matched what the user saw. Now read-only:
   statuses are "官方客户端今日已签" / "官方客户端待领" / "无活动"; the status line
   shows 官方客户端待领 and does not count as completed until the official client does it.
-- Fix: Trae check-in message separates the base credits from extra_credits
+- (Superseded by 0.1.17 for the gained/claim-number parts) Fix: Trae check-in message separates the base credits from extra_credits
   ("+50 积分（含额外 +100）") so it matches the official panel's 50 while `gained`
   still records the real total of 150; claim response numbers take precedence.
 - Docs: README explains the MiniMax read-only behavior and the pending state;

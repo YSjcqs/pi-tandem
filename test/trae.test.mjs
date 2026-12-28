@@ -423,37 +423,60 @@ test("billing: 缺 x-device-id 本地短路并提示重导入", async () => {
   }
 });
 
-test("billing: 签到文案区分基础积分与额外奖励，gained 仍为合计", async () => {
+test("billing: 只按基础积分记账/显示，额外奖励条件由上游决定不参与", async () => {
   const { checkin } = await import("../src/connectors/trae/billing.ts");
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const body = String(url).includes("checkin_credits/claim")
-      ? { code: 0, credits: 50, extra_credits: 100 }
+      ? { code: 0 }
       : { code: 0, checked_in: false, enable: true, credits: 50, extra_credits: 100 };
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   };
   try {
     const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
     assert.equal(o.state, "claimed");
-    assert.equal(o.gained, 150, "合计仍为 150（计数口径不变）");
-    assert.match(o.message, /\+50 积分（含额外 \+100）/u, "文案与官方面板的基础 50 对齐");
+    assert.equal(o.gained, 50, "只记基础积分，不把不满足条件的额外 100 算进来");
+    assert.match(o.message, /\+50 积分/u);
+    assert.doesNotMatch(o.message, /100|额外/u, "不显示额外奖励");
   } finally {
     globalThis.fetch = original;
   }
 });
 
-test("billing: claim 响应数字优先于 status", async () => {
+test("billing: claim 响应的数字字段不被解析（参考实现只认 code/message）", async () => {
   const { checkin } = await import("../src/connectors/trae/billing.ts");
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).includes("checkin_credits/claim")
-    ? { code: 0, credits: 60, extra_credits: 0 }
-    : { code: 0, checked_in: false, enable: true, credits: 50, extra_credits: 100 }), {
+    ? { code: 0, credits: 999 }
+    : { code: 0, checked_in: false, enable: true, credits: 50 }), {
     status: 200, headers: { "content-type": "application/json" },
   });
   try {
     const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
-    assert.equal(o.gained, 60, "以 claim 实际发放为准");
-    assert.match(o.message, /\+60 积分/u);
+    assert.equal(o.gained, 50, "以 status 的基础积分为准");
+    assert.match(o.message, /\+50 积分/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: 负数/无效的 credits 与 extra_credits 不污染 gained 和文案", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  const cred = { accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } };
+  const runWith = async (statusDoc) => {
+    globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).includes("checkin_credits/claim")
+      ? { code: 0 } : statusDoc), { status: 200, headers: { "content-type": "application/json" } });
+    return checkin(cred);
+  };
+  try {
+    // 删掉 finitePositive 守卫后，负 credits 会进 gained/文案，这些断言会失败
+    const a = await runWith({ code: 0, checked_in: false, enable: true, credits: -50, extra_credits: 100 });
+    assert.equal(a.gained, undefined, "负的基础积分必须当缺席");
+    assert.doesNotMatch(a.message, /-50|额外/u);
+    const b = await runWith({ code: 0, checked_in: false, enable: true, credits: 50, extra_credits: -1 });
+    assert.equal(b.gained, 50, "负的额外奖励不影响基础值");
+    assert.doesNotMatch(b.message, /-1|额外/u);
   } finally {
     globalThis.fetch = original;
   }

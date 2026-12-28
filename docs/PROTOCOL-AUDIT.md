@@ -189,7 +189,7 @@ README「各平台使用说明」补了「快照会过期」一节。
 - 传输层按核心契约收紧：非 JSON 200 不算业务成功、补 `Client UA`/`X-User-Id`/`X-Domain` 头、
   兼容 `redemption_status` 的数组与扁平 `tier_X_status` 两种形状。
 
-## 10. 0.1.16 实测补充：MiniMax 签到面板与积分是两套记录 / Trae 积分口径
+## 10. 0.1.16–0.1.17 实测补充：MiniMax 签到面板与积分是两套记录 / Trae 积分口径
 
 用户反馈「tandem 主动签到报 +400 但官方 agent 的积分与签到状态都没变」。真机核查：
 
@@ -207,8 +207,24 @@ README「各平台使用说明」补了「快照会过期」一节。
 「已领 / 官方客户端今日待领 / 无活动」，不再代发 claim；`claimSignin` 保留但不在
 自动/主动签到链路使用。这样不会再出现「报签到成功但官方没变」和重复领奖。
 
-Trae 侧用户反馈「官方手动签到是 50 积分，tandem 提示 +150」：
-`checkin_credits/status` 实测 `credits:50, extra_credits:100`，合计确为 150，
-官方面板显示的是基础 50。tandem 的 `gained` 仍记合计（计数口径不变），
-成功文案改为「+50 积分（含额外 +100）」，与官方口径对齐；claim 响应若带
-实际发放数字则优先采用。
+Trae 侧用户反馈「官方手动签到是 50 积分，tandem 提示 +150」，并指出额外 100 有
+条件、自己并不满足：`checkin_credits/status` 实测 `credits:50, extra_credits:100`。
+调研两个参考实现后确认 `extra_credits` 的准入条件**完全由上游下发决定**
+（`dsh-connect-trae/src/usage.ts:381,387` 的 `asNumber` + `<=0` 丢弃；`usage.spec.ts:95-100`
+「never renders +0」；`TraeUsageCard.tsx:1911` 卡片主数字只用基础 `credits`），
+没有连续签到/活动 id/任务等本地条件记录，客户端**无法也不该推断其来源**。
+参考实现从不把 `extraCredits` 参与求和或账目。
+
+**处置（0.1.17）**：tandem 的 `gained` 与成功文案都**只用基础 `credits`**（50），
+不再把不满足条件的额外 100 计入或显示；加 `Number.isFinite && >0` 数值卫生；
+移除「claim 响应数字优先」的无参考依据扩展（参考实现明确 claim 只回 `{code,message}`）。
+绝对值是运营配置（实测过 200 单值 / 150+50 / 50+100），任何硬编码都不可靠。
+
+MiniMax「能否代领」的补充调研（官方 `app.asar` 3.1.30 字节级搜索 + 12 个社区仓库）：
+官方客户端的签到动作带完整身份链（`x-timestamp`/`x-signature`/`yy`/`client=desktop`/
+`device_id`/桌面 UA、原生层合并 `timezone_id`），claim 后用 `data.panel` 替换本地
+zustand store 并 `refreshUsageQuota({source:"signin:claimed"})`。
+裸 `/signin/claim` 落在网关另一条发放路径（发 `credit_type=2` 入账但不写 7 天面板的
+status 状态机）；官方 asar 只有 status/claim/config 三个 signin 端点，没有可推进面板的
+其它端点。因此**缺的是官方客户端身份 + 动作链，不是某个 viewed 上报或 scene 参数**；
+复刻签名属伪造客户端（随版本失效、有风险），明确不做。

@@ -117,6 +117,8 @@ tandem checkin --all
   用 `/tandem use trae [account]` 在已导入的账号间切换。
 - 模型倍率 label 读客户端现役模型表的 `features.consumption_rate.data.rate`（折后倍率，`features` 为对象或内嵌 JSON 字符串都兼容），缺失则不标、保留默认思考档位 label。
 - `TRAE_STORAGE_DIR` 可覆盖客户端数据目录。续期结果只写 tandem 自有 vault，不改客户端文件。
+- 签到积分只按上游的基础 `credits` 记账与显示；`extra_credits` 是上游运营配置的可选额外奖励，
+  条件由上游决定，tandem 不推断、不计入也不显示（避免把不满足条件的奖励算进来）。
 - **快照会过期**：vault 里存的是某次客户端登录时的 token 快照。客户端切换账号**或重新登录**后，
   旧快照就会失效（`code 1001` / `4014` / http 401，签到与额度接口都拒）。此时需在客户端登录对应账号，
   再执行一次 `import trae` 刷新该槽位；这类失败会被记为当天终态，不会每次启动重复报警。

@@ -72,14 +72,15 @@ export async function checkin(credential: Credential, signal?: AbortSignal): Pro
     };
   }
   const doc = status.body;
-  const credits = typeof doc["credits"] === "number" ? doc["credits"] as number : undefined;
-  const extra = typeof doc["extra_credits"] === "number" ? doc["extra_credits"] as number : 0;
-  const gained = credits === undefined ? undefined : credits + extra;
-  // 官方面板显示基础 credits；extra_credits 是额外奖励。合计才是真正到账数，
-  // 但文案要拆开说，避免用户拿官方的 50 对我们的 150 时以为多报了。
-  const points = gained === undefined
-    ? ""
-    : extra > 0 ? `，今日 +${credits} 积分（含额外 +${extra}）` : `，今日 +${gained} 积分`;
+  // 基础积分有限数且 >0 才有效（参考实现 usage.ts:381,387 的 asNumber + <=0 丢弃）
+  const finitePositive = (v: unknown): number | undefined =>
+    typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+  const credits = finitePositive(doc["credits"]);
+  // 官方面板与参考实现的卡片主数字只用基础 credits；extra_credits 是上游运营配置的可选
+  // 额外奖励，条件由上游下发决定、客户端无法推断，因此不参与求和也不显示（避免把不满足
+  // 条件的额外奖励算进来）。参考实现同样从不用 extraCredits 参与账目。
+  const gained = credits;
+  const points = gained === undefined ? "" : `，今日 +${gained} 积分`;
 
   // checked_in 是账号维度；did_checked_in 是设备维度（同一 x-device-id 可能被多个账号共用）。
   // 参考实现 dsh-connect-trae/account-pool-run.ts 明确禁止用 did_checked_in 跳过 claim。
@@ -97,14 +98,8 @@ export async function checkin(credential: Credential, signal?: AbortSignal): Pro
   if (!claim.json) return { state: "failed", reason: `签到返回了非 JSON（http ${claim.status}）`, retryable: true };
   const claimCode = businessCode(claim.body);
   if (claimCode === 0) {
-    // claim 响应若带实际发放数字则优先采用（上游实测形状；参考实现未解析 claim 响应字段）
-    const claimCredits = typeof claim.body["credits"] === "number" ? claim.body["credits"] as number : undefined;
-    const claimExtra = typeof claim.body["extra_credits"] === "number" ? claim.body["extra_credits"] as number : 0;
-    const actual = claimCredits === undefined ? gained : claimCredits + claimExtra;
-    const actualPoints = actual === undefined
-      ? ""
-      : claimExtra > 0 ? `，今日 +${claimCredits} 积分（含额外 +${claimExtra}）` : `，今日 +${actual} 积分`;
-    return { state: "claimed", ...(actual === undefined ? {} : { gained: actual }), message: `签到成功${actualPoints}` };
+    // 参考实现明确 claim 只回 {code,message}，不解析其数字字段；以 status 的基础积分为准
+    return { state: "claimed", ...(gained === undefined ? {} : { gained }), message: `签到成功${points}` };
   }
   // 9095 = 该设备今日已签到；上游按北京自然日幂等，重复 claim 仍 code:0 且不重复发放
   if (claimCode === 9095 || /已签到|already/iu.test(businessMessage(claim.body))) {
