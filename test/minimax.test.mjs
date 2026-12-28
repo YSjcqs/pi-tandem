@@ -317,3 +317,41 @@ test("signin status: 今日 status 2 也判为可领（客户端「签到得 400
     globalThis.fetch = original;
   }
 });
+
+test("billing: MiniMax 签到只读，不代领（避免绕过官方客户端反复领奖）", async () => {
+  const { checkin } = await import("../src/connectors/minimax/billing.ts");
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({
+      base_resp: { status_code: 0, status_msg: "ok" },
+      data: { days: [{ day_no: 2, status: 2, is_today: true, points: 400 }], scene: 2 },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const o = await checkin({ accountId: "s", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(o.state, "unavailable");
+    assert.match(o.reason ?? "", /请在 MiniMax Code 里完成签到/u);
+    assert.equal(calls.some((u) => u.includes("/signin/claim")), false, "绝不发 claim");
+    assert.equal(calls.length, 1, "只查一次状态");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: 已领分支不出现「今日可领」矛盾措辞", async () => {
+  const { checkin } = await import("../src/connectors/minimax/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    base_resp: { status_code: 0, status_msg: "ok" },
+    data: { days: [{ day_no: 2, status: 3, is_today: true, points: 400 }] },
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const o = await checkin({ accountId: "s", label: "A", accessToken: "t", source: "import", extra: {} });
+    assert.equal(o.state, "already");
+    assert.doesNotMatch(o.message, /今日可领/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

@@ -228,3 +228,7 @@ test("completions: 第二段参数补全必须保留已输入的子命令（Pi �
   // 未知子命令不给建议
   assert.equal(argumentCompletions("bogus "), null);
 });
+
+test("format: 官方客户端待领状态文案", () => {
+  assert.equal(fmt.checkinStateText("external"), "官方客户端待领");
+});

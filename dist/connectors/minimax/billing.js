@@ -61,6 +61,7 @@ export async function fetchSigninStatus(credential, signal) {
         },
     };
 }
+/** 仅供显式需要时代领；自动/主动签到链路当前不使用（见 checkin 的注释）。 */
 export async function claimSignin(credential, signal) {
     const answer = await requestJson({
         url: query("/signin/claim"),
@@ -85,25 +86,30 @@ export async function claimSignin(credential, signal) {
     }
     return { ok: true, value: undefined };
 }
-/** 一个账号的完整签到：先只读查状态，已领/不可领就不发领奖请求。 */
+/**
+ * MiniMax 签到：**只读**上报状态，不发 claim。
+ *
+ * 实测：`POST /signin/claim` 每次都回 `claim_result:1` 并在 `credit/details` 里发放积分，
+ * 但 `GET /signin/status` 的 7 天面板 status 只由官方客户端自己的签到动作推进
+ * （claim 后今日仍 status 2）。两者是两套记录；tandem 若发 claim 会「报签到成功 +
+ * 积分」而官方 agent 的面板/余额不变，且反复主动签到会重复领另一路积分。
+ * 因此这里只把官方状态如实映射，签到动作留给官方客户端。
+ */
 export async function checkin(credential, signal) {
     const status = await fetchSigninStatus(credential, signal);
     if (!status.ok)
         return { state: "failed", reason: status.reason, retryable: status.retryable === true };
     const value = status.value;
-    const points = value.todayPoints === undefined ? "" : `，今日 +${value.todayPoints} 积分`;
+    const points = value.todayPoints === undefined ? "" : ` +${value.todayPoints} 积分`;
     if (value.claimedToday)
-        return { state: "already", message: `今天已经签到过了${points}` };
-    if (!value.claimableToday)
-        return { state: "unavailable", reason: "当前没有可领取的签到" };
-    const claim = await claimSignin(credential, signal);
-    if (!claim.ok)
-        return { state: "failed", reason: claim.reason, retryable: claim.retryable === true };
-    return {
-        state: "claimed",
-        ...(value.todayPoints === undefined ? {} : { gained: value.todayPoints }),
-        message: `签到成功${points === "" ? "" : `，今日 +${value.todayPoints} 积分`}`,
-    };
+        return { state: "already", message: `官方客户端今日已签到${points}` };
+    if (value.claimableToday) {
+        return {
+            state: "unavailable",
+            reason: `官方客户端今日签到待领${points}；tandem 只读取状态、不代领，请在 MiniMax Code 里完成签到`,
+        };
+    }
+    return { state: "unavailable", reason: "当前没有可领取的签到" };
 }
 function round2(value) {
     return Math.round(value * 100) / 100;

@@ -258,6 +258,10 @@ export class CheckinScheduler {
                 if (connector.checkinEligible !== undefined && !connector.checkinEligible(credential))
                     continue;
                 const record = getRecord(recordKey(connector.id, credential.accountId));
+                // MiniMax 只读签到（官方客户端待领）不算「已完成」，footer 如实显示待办数
+                if (connector.id === "minimax-code" && record !== undefined
+                    && /官方客户端今日签到待领/u.test(record.message))
+                    continue;
                 if (record !== undefined && record.day === day && record.state !== "failed")
                     done += 1;
             }

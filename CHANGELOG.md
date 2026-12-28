@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.16
+
+- Fix: MiniMax Code check-in no longer sends `/signin/claim`. That endpoint rewards
+  a separate credit route while the official 7-day sign-in panel (and the agent's
+  displayed balance) only advances through the official client's own action, so
+  tandem reporting "签到成功 +400" never matched what the user saw. Now read-only:
+  statuses are "官方客户端今日已签" / "官方客户端待领" / "无活动"; the status line
+  shows 官方客户端待领 and does not count as completed until the official client does it.
+- Fix: Trae check-in message separates the base credits from extra_credits
+  ("+50 积分（含额外 +100）") so it matches the official panel's 50 while `gained`
+  still records the real total of 150; claim response numbers take precedence.
+- Docs: README explains the MiniMax read-only behavior and the pending state;
+  PROTOCOL-AUDIT §10 records the two-record finding with evidence limits.
+- 150 tests.
+
 ## 0.1.15
 
 Pre-release review fixes (three reviewers, all OK with notes):

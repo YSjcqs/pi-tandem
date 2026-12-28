@@ -97,6 +97,11 @@ tandem checkin --all
 - 默认是 `mirror`（只读镜像，绝不自行续期）。第一次导入会询问是否开启 `shared-rotation`；
   同意后与客户端共享轮换，Pi 可独立续期与自动签到。`share on` 需 UI 确认，`share off` 随时可关。
 - 目录里的倍率 label 只在 `commerce/get_membership_info` 返回倍率字段时标注；接口不返回就不标，绝不硬编营销页的倍数。
+- **签到由官方客户端完成**：tandem 只读取 `/signin/status` 如实显示「今日可领 / 已领」，不代发
+  `/signin/claim`（实测代领会发另一路积分却不推进官方 7 天签到面板，反复主动签到会重复领奖）。
+  要领取每日签到，请在 MiniMax Code 里点击签到；在官方完成之前，
+  `/tandem status` 会显示「官方客户端待领」，状态栏的签到计数也不会把它算作已完成。
+  `/tandem checkin` 与自动签到对 MiniMax 只做这一次只读状态查询。
 
 ### Trae CN
 

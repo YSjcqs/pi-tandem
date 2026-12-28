@@ -188,3 +188,27 @@ README「各平台使用说明」补了「快照会过期」一节。
   以及操作真实拥有的连登（补签/兑换/抽奖）与猫猫旅行权益；未完成/未解锁任务如实跳过。
 - 传输层按核心契约收紧：非 JSON 200 不算业务成功、补 `Client UA`/`X-User-Id`/`X-Domain` 头、
   兼容 `redemption_status` 的数组与扁平 `tier_X_status` 两种形状。
+
+## 10. 0.1.16 实测补充：MiniMax 签到面板与积分是两套记录 / Trae 积分口径
+
+用户反馈「tandem 主动签到报 +400 但官方 agent 的积分与签到状态都没变」。真机核查：
+
+- `credit/details` 当时为 799.48（两笔 400 credit，一笔消耗 0.52），说明 tandem 的
+  `POST /signin/claim` **确实发放了积分**；
+- 但 `GET /signin/status` 的今日 `status` 仍是 2（可领 +400），且再次 claim 又返回
+  `claim_result:1`、`day_no` 递增并再发 400，**面板 status 始终不变**；
+- 结论：`/signin/status` 的 7 天签到面板由官方客户端自己的签到动作推进，
+  `/signin/claim` 是另一路积分发放端点。参考实现 `dsh-minimax-connect` 的
+  `claimCheckin`（`lib/index.js:1183`）也用同一个 claim 端点；按端点相同推断它同样无法
+  推进官方面板，但**未对该实现做真机验证**（其 `lib/index.js:1152-1155` 只按 status 3/1
+  判 claimed/claimable）。
+
+**处置**：tandem 的 MiniMax `checkin()` 改为**只读**，只把官方状态映射为
+「已领 / 官方客户端今日待领 / 无活动」，不再代发 claim；`claimSignin` 保留但不在
+自动/主动签到链路使用。这样不会再出现「报签到成功但官方没变」和重复领奖。
+
+Trae 侧用户反馈「官方手动签到是 50 积分，tandem 提示 +150」：
+`checkin_credits/status` 实测 `credits:50, extra_credits:100`，合计确为 150，
+官方面板显示的是基础 50。tandem 的 `gained` 仍记合计（计数口径不变），
+成功文案改为「+50 积分（含额外 +100）」，与官方口径对齐；claim 响应若带
+实际发放数字则优先采用。

@@ -422,3 +422,39 @@ test("billing: 缺 x-device-id 本地短路并提示重导入", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("billing: 签到文案区分基础积分与额外奖励，gained 仍为合计", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const body = String(url).includes("checkin_credits/claim")
+      ? { code: 0, credits: 50, extra_credits: 100 }
+      : { code: 0, checked_in: false, enable: true, credits: 50, extra_credits: 100 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
+    assert.equal(o.state, "claimed");
+    assert.equal(o.gained, 150, "合计仍为 150（计数口径不变）");
+    assert.match(o.message, /\+50 积分（含额外 \+100）/u, "文案与官方面板的基础 50 对齐");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("billing: claim 响应数字优先于 status", async () => {
+  const { checkin } = await import("../src/connectors/trae/billing.ts");
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).includes("checkin_credits/claim")
+    ? { code: 0, credits: 60, extra_credits: 0 }
+    : { code: 0, checked_in: false, enable: true, credits: 50, extra_credits: 100 }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+  try {
+    const o = await checkin({ accountId: "x", label: "A", accessToken: "t", source: "import", extra: { deviceId: "d" } });
+    assert.equal(o.gained, 60, "以 claim 实际发放为准");
+    assert.match(o.message, /\+60 积分/u);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

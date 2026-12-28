@@ -272,3 +272,21 @@ test("status: 企业账号明确标注，不计入签到", async () => {
   const r = await run("status");
   assert.match(r.lastNotice().text, /企业账号/u, "企业账号在 status 里明确标注");
 });
+
+test("status / 调度: MiniMax 官方待领显示待领且不计入完成数", async () => {
+  const { setRecord, recordKey, beijingDay } = await import("../src/core/state.ts");
+  const { CheckinScheduler } = await import("../src/core/scheduler.ts");
+  const mm = findConnector("minimax");
+  saveAccount(mm.id, cred("mmext123", "MM"));
+  setRecord(recordKey(mm.id, "mmext123"), {
+    day: beijingDay(), state: "unavailable",
+    message: "官方客户端今日签到待领 +400 积分；tandem 只读取状态、不代领，请在 MiniMax Code 里完成签到", at: Date.now(),
+  });
+  const r = await run("status");
+  assert.match(r.lastNotice().text, /官方客户端待领/u);
+  const scheduler = new CheckinScheduler({
+    connectors: [mm], auto: false, quiet: true, recheck: false,
+    notify: () => {}, setStatus: () => {},
+  });
+  assert.match(scheduler.summary(), /签到 0\/[1-9]/u, "待领不算已完成，total 仍含该账号");
+});

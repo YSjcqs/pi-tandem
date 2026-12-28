@@ -31,6 +31,7 @@ function checkinStateOf(connector, account) {
   if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) return "enterprise";
   const record = getRecord(recordKey(connector.id, account.accountId));
   if (record === undefined || record.day !== beijingDay()) return "pending";
+  if (connector.id === "minimax-code" && /官方客户端今日签到待领/u.test(record.message)) return "external";
   return fmt.stateFromRecord(record.state);
 }
 

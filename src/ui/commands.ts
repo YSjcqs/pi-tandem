@@ -109,6 +109,8 @@ function checkinStateOf(connector: Connector, account: Credential): fmt.CheckinS
   if (connector.checkinEligible !== undefined && !connector.checkinEligible(account)) return "enterprise";
   const record = getRecord(recordKey(connector.id, account.accountId));
   if (record === undefined || record.day !== beijingDay()) return "pending";
+  // MiniMax 只读签到把「官方客户端今日待领」映射为 unavailable，单独显示为待领而非「无活动」
+  if (connector.id === "minimax-code" && /官方客户端今日签到待领/u.test(record.message)) return "external";
   return fmt.stateFromRecord(record.state);
 }
 

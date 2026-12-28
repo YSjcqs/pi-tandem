@@ -41,6 +41,8 @@ export function checkinStateText(state) {
             return "—";
         case "enterprise":
             return "企业账号（不参与签到）";
+        case "external":
+            return "官方客户端待领";
     }
 }
 /** 落盘记录里的 state → 显示状态（未知值按失败处理）。 */
