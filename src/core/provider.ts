@@ -12,12 +12,17 @@ import { readCatalogSnapshot, writeCatalogSnapshot } from "./catalog-cache.ts";
 import { activeCredential } from "./credentials.ts";
 import { displayLabel, scrub } from "./secrets.ts";
 import { hostAllowed } from "./http.ts";
+import { chatTimeoutMs } from "./timeout.ts";
 import { isCustomWire } from "./types.ts";
 import { activeAccount, listAccounts } from "./vault.ts";
 import type { CatalogEntry, Connector, Credential, RequestContext } from "./types.ts";
 
-const DEFAULT_TIMEOUT_MS = 120_000;
-
+/**
+ * 请求总超时：对齐 pi-ai 官方 OpenAI/Anthropic SDK 的 10 分钟默认。
+ * 生成超大文本（如一次 write 30K+ 字符文档）需要远多于 120s；
+ * 之前 120s 会在模型还在生成时 abort（实测「The operation was aborted due to timeout」）。
+ * 可用 settings.json 的 tandem.chatTimeoutMs 或 TANDEM_CHAT_TIMEOUT_MS 覆盖。
+ */
 export interface ConnectorProvider {
   provider: Provider;
   /** 用一份新目录替换内存模型（登录/导入后立即生效，不必等 Pi 的刷新周期）。 */
@@ -60,7 +65,9 @@ export function createConnectorProvider(connector: Connector): ConnectorProvider
       ...options,
       // 上游错误已经分类过，别让 pi 再重试一遍同一个答案
       maxRetries: options?.maxRetries ?? 0,
-      timeoutMs: options?.timeoutMs ?? (custom ? 300_000 : DEFAULT_TIMEOUT_MS),
+      // 宿主 buildRequestOptions 会传 300s（httpIdleTimeoutMs 默认）或用户配置；
+      // 取较大者，既不让宿主默认值压回 300s（大文本生成仍可能不够），也不覆盖用户显式更大的值。
+      timeoutMs: Math.max(options?.timeoutMs ?? 0, chatTimeoutMs()),
       headers: { ...(options?.headers ?? {}), ...(wire.requestHeaders?.(ctx) ?? {}) },
       ...(custom ? { fetch: requestFetch ?? (() => Promise.resolve(new Response(JSON.stringify({ error: { message: "tandem: 凭据未就绪" } }), { status: 401, headers: { "content-type": "application/json" } }))) } : {}),
       ...(!custom && requestFetch !== undefined ? { fetch: requestFetch } : {}),

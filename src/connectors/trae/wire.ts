@@ -12,12 +12,12 @@
 import { isPlainObject } from "../../core/fields.ts";
 import { scrub } from "../../core/secrets.ts";
 import { hostAllowed } from "../../core/http.ts";
+import { chatTimeoutMs } from "../../core/timeout.ts";
 import type { Credential, CustomWire, RequestContext } from "../../core/types.ts";
 import {
   APP_ID,
   APP_VERSION_CODE,
   CHAT_PATH,
-  CHAT_TIMEOUT_MS,
   DEFAULT_FUNCTION,
   EFFORT_TO_LEVEL,
   GATEWAY,
@@ -176,7 +176,7 @@ export function createTraeFetch(credential: Credential, ctx: RequestContext): ty
       "x-ide-token": credential.accessToken,
     };
 
-    const signals: AbortSignal[] = [AbortSignal.timeout(CHAT_TIMEOUT_MS)];
+    const signals: AbortSignal[] = [AbortSignal.timeout(chatTimeoutMs())];
     if (ctx.signal !== undefined) signals.push(ctx.signal);
     if (init?.signal !== undefined && init.signal !== null) signals.push(init.signal);
 

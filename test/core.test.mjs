@@ -268,3 +268,30 @@ test("checkin: unavailable 不是终态，显式命令允许再查一次上游",
   assert.equal((await checkinAccount(connector, credential)).state, "claimed");
   assert.equal(calls, 2, "claimed 才是终态，不再请求");
 });
+
+test("timeout: 聊天请求超时对齐官方 10 分钟，配置可覆盖且非法值回落", async () => {
+  const { chatTimeoutMs, DEFAULT_CHAT_TIMEOUT_MS } = await import("../src/core/timeout.ts");
+  assert.equal(DEFAULT_CHAT_TIMEOUT_MS, 600_000, "对齐 pi-ai SDK 默认");
+  const env = process.env["TANDEM_CHAT_TIMEOUT_MS"];
+  try {
+    assert.equal(chatTimeoutMs(), 600_000, "默认 10 分钟，远大于旧的 120s");
+    process.env["TANDEM_CHAT_TIMEOUT_MS"] = "900000";
+    assert.equal(chatTimeoutMs(), 900_000);
+    process.env["TANDEM_CHAT_TIMEOUT_MS"] = "100";
+    assert.equal(chatTimeoutMs(), 600_000, "低于 30s 回落默认");
+    process.env["TANDEM_CHAT_TIMEOUT_MS"] = "garbage";
+    assert.equal(chatTimeoutMs(), 600_000, "非法值回落默认");
+  } finally {
+    if (env === undefined) delete process.env["TANDEM_CHAT_TIMEOUT_MS"];
+    else process.env["TANDEM_CHAT_TIMEOUT_MS"] = env;
+  }
+});
+
+test("timeout: 宿主默认 300s 不应压回我们的 600s（取较大者）", async () => {
+  const { chatTimeoutMs } = await import("../src/core/timeout.ts");
+  // provider.prepare 用 Math.max(options?.timeoutMs ?? 0, chatTimeoutMs())
+  const hostDefault = 300_000;
+  assert.equal(Math.max(hostDefault, chatTimeoutMs()), 600_000);
+  assert.equal(Math.max(undefined ?? 0, chatTimeoutMs()), 600_000);
+  assert.equal(Math.max(1_200_000, chatTimeoutMs()), 1_200_000, "尊重用户显式更大的值");
+});

@@ -11,7 +11,8 @@
 import { isPlainObject } from "../../core/fields.js";
 import { scrub } from "../../core/secrets.js";
 import { hostAllowed } from "../../core/http.js";
-import { APP_ID, APP_VERSION_CODE, CHAT_PATH, CHAT_TIMEOUT_MS, DEFAULT_FUNCTION, EFFORT_TO_LEVEL, GATEWAY, HOSTS, } from "./facts.js";
+import { chatTimeoutMs } from "../../core/timeout.js";
+import { APP_ID, APP_VERSION_CODE, CHAT_PATH, DEFAULT_FUNCTION, EFFORT_TO_LEVEL, GATEWAY, HOSTS, } from "./facts.js";
 import { translateTraeSse } from "./sse.js";
 /** OpenAI content → Trae 的 `[{type:'text',text}]` 对象数组。 */
 function toTraeContent(content) {
@@ -170,7 +171,7 @@ export function createTraeFetch(credential, ctx) {
             Authorization: `Cloud-IDE-JWT ${credential.accessToken}`,
             "x-ide-token": credential.accessToken,
         };
-        const signals = [AbortSignal.timeout(CHAT_TIMEOUT_MS)];
+        const signals = [AbortSignal.timeout(chatTimeoutMs())];
         if (ctx.signal !== undefined)
             signals.push(ctx.signal);
         if (init?.signal !== undefined && init.signal !== null)

@@ -166,6 +166,7 @@ CLI 与扩展共用 `PI_CODING_AGENT_DIR` 指向的同一套状态；`checkin` �
 | `checkinAuto` | `TANDEM_CHECKIN_AUTO` | `true` | 启动时自动签到 |
 | `checkinQuiet` | `TANDEM_CHECKIN_QUIET` | `false` | 静默（只写状态栏） |
 | `checkinRecheck` | `TANDEM_CHECKIN_RECHECK` | `true` | 跨北京零点补签 |
+| `chatTimeoutMs` | `TANDEM_CHAT_TIMEOUT_MS` | `600000` | 聊天请求总超时（毫秒，允许 30s–1h）；生成超大文档需要较长时间，默认对齐 Pi 官方 SDK 的 10 分钟。若仍需更久，另设 Pi 的 `httpIdleTimeoutMs`（默认 300000，无 SSE 帧的静默期上限） |
 
 其他：`WORKBUDDY_AUTH_FILE`、`WORKBUDDY_AT_REST_KEY`、`WORKBUDDY_APP_EXECUTABLE`；`MINIMAX_AUTH_FILE` / `MINIMAX_CONFIG_FILE` / `TANDEM_MINIMAX_SHARE`；`TRAE_STORAGE_DIR`（自定义 Trae 客户端数据目录）。Trae 凭据默认从本机客户端只读解密。
 

@@ -271,3 +271,20 @@ web-official（Pi 官方文档 + 1.11/1.12 npm tarball）、web-community（12 �
 `checkinStateText("enterprise")` 文案改为「企业账号（不参与签到）」并在 README 记录
 「enterpriseId 为保守过滤、个人号带陈旧值需重新导入」的取舍与 dsh-connect-workbuddy 反证。
 详见 `docs/PROTOCOL-AUDIT.md` §9。
+
+## 0.1.18 发布前评审（120s 聊天超时）
+
+会话 `2026-12-30T23-11-40-299Z` 实测：4 次 `The operation was aborted due to timeout`
+的 `durationMs` = 120031/120032/120028，全部 `workbuddy/minimax-m4`；3 次失败 write 的
+toolCall 参数只有半截 `content`（无 `path`）、无 toolResult，35 次成功 write 全部
+`isError=false`。判定为**模型请求级 120s 超时**，超大内容是诱因（该 provider 成功请求
+可达 119s/18K output tokens），不是 write 工具或签到/状态栏扩展的问题。
+
+修复：`core/timeout.ts` 统一 `chatTimeoutMs()`（默认 600s 对齐官方 SDK 10 分钟），
+pi-ai `timeoutMs` 与 WorkBuddy/Trae 自定义 wire 的 `AbortSignal.timeout` 共用；
+`prepare()` 取宿主值与我们的较大者，避免宿主默认 300s 压回。
+
+两路评审（超时正确性、发布一致性）结论 OK with notes / 发布项 BLOCK，按发现补齐：
+README 补配置项与 `httpIdleTimeoutMs` 说明、DESIGN 超时常量/测试数同步、
+未跟踪的 `src/core/timeout.ts` 与 `test/core.test.mjs` 改动纳入提交、
+版本/CHANGELOG 统一。153 项测试通过、typecheck 0 错误、build/pack 109 文件、CLI 正常。

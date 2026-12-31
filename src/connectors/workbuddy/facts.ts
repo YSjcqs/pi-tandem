@@ -43,7 +43,6 @@ export const CLIENT_UA = "CLI/2.63.2 CodeBuddy/2.63.2";
 export const PRODUCT_UA = "WorkBuddy/5.8.3 WorkBuddy/5.8.3 CLI/2.161.0";
 
 export const JSON_TIMEOUT_MS = 20_000;
-export const CHAT_TIMEOUT_MS = 120_000;
 
 /** 签到：今天已经领过 / 该账号不能参与 / 活动已结束。 */
 export const CODE_ALREADY = 1001;

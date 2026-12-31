@@ -39,7 +39,6 @@ export const CLIENT_ID = "ono9krqynydwx5";
 export const PLATFORM_CODE = "IDE_PC";
 
 export const JSON_TIMEOUT_MS = 20_000;
-export const CHAT_TIMEOUT_MS = 300_000;
 export const REFRESH_MARGIN_MS = 5 * 60_000;
 
 /** Trae 线上思考档位 → pi 键空间；反向查表由 catalog.ts 生成。 */

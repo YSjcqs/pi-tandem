@@ -7,7 +7,8 @@
 import { randomUUID } from "node:crypto";
 import { isPlainObject } from "../../core/fields.js";
 import { scrub } from "../../core/secrets.js";
-import { CHAT_TIMEOUT_MS, CLIENT_UA, chatBase, originReferer, str } from "./facts.js";
+import { chatTimeoutMs } from "../../core/timeout.js";
+import { CLIENT_UA, chatBase, originReferer, str } from "./facts.js";
 export const VERSION = "0.1.0";
 const ERROR_BODY_LIMIT = 4096;
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -321,7 +322,7 @@ function errorResponse(message, status) {
 /** 只服务自有 provider 的 fetch：超时、非 2xx 分类、SSE 规范化。 */
 export function createChatFetch(ctx) {
     return async (input, init) => {
-        const signals = [AbortSignal.timeout(CHAT_TIMEOUT_MS)];
+        const signals = [AbortSignal.timeout(chatTimeoutMs())];
         if (ctx.signal !== undefined)
             signals.push(ctx.signal);
         const initSignal = init?.signal;

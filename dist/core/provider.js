@@ -10,9 +10,9 @@ import { readCatalogSnapshot, writeCatalogSnapshot } from "./catalog-cache.js";
 import { activeCredential } from "./credentials.js";
 import { displayLabel, scrub } from "./secrets.js";
 import { hostAllowed } from "./http.js";
+import { chatTimeoutMs } from "./timeout.js";
 import { isCustomWire } from "./types.js";
 import { activeAccount, listAccounts } from "./vault.js";
-const DEFAULT_TIMEOUT_MS = 120_000;
 export function createConnectorProvider(connector) {
     const wire = connector.wire;
     const custom = isCustomWire(wire);
@@ -43,7 +43,9 @@ export function createConnectorProvider(connector) {
             ...options,
             // 上游错误已经分类过，别让 pi 再重试一遍同一个答案
             maxRetries: options?.maxRetries ?? 0,
-            timeoutMs: options?.timeoutMs ?? (custom ? 300_000 : DEFAULT_TIMEOUT_MS),
+            // 宿主 buildRequestOptions 会传 300s（httpIdleTimeoutMs 默认）或用户配置；
+            // 取较大者，既不让宿主默认值压回 300s（大文本生成仍可能不够），也不覆盖用户显式更大的值。
+            timeoutMs: Math.max(options?.timeoutMs ?? 0, chatTimeoutMs()),
             headers: { ...(options?.headers ?? {}), ...(wire.requestHeaders?.(ctx) ?? {}) },
             ...(custom ? { fetch: requestFetch ?? (() => Promise.resolve(new Response(JSON.stringify({ error: { message: "tandem: 凭据未就绪" } }), { status: 401, headers: { "content-type": "application/json" } }))) } : {}),
             ...(!custom && requestFetch !== undefined ? { fetch: requestFetch } : {}),

@@ -10,7 +10,8 @@ import { gzipSync } from "node:zlib";
 import { isPlainObject } from "../../core/fields.ts";
 import { scrub } from "../../core/secrets.ts";
 import type { Credential, DelegateWire, RequestContext } from "../../core/types.ts";
-import { CHAT_TIMEOUT_MS, CLIENT_UA, chatBase, originReferer, str } from "./facts.ts";
+import { chatTimeoutMs } from "../../core/timeout.ts";
+import { CLIENT_UA, chatBase, originReferer, str } from "./facts.ts";
 
 export const VERSION = "0.1.0";
 
@@ -314,7 +315,7 @@ function errorResponse(message: string, status: number): Response {
 /** 只服务自有 provider 的 fetch：超时、非 2xx 分类、SSE 规范化。 */
 export function createChatFetch(ctx: RequestContext): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const signals: AbortSignal[] = [AbortSignal.timeout(CHAT_TIMEOUT_MS)];
+    const signals: AbortSignal[] = [AbortSignal.timeout(chatTimeoutMs())];
     if (ctx.signal !== undefined) signals.push(ctx.signal);
     const initSignal = init?.signal;
     if (initSignal !== undefined && initSignal !== null) signals.push(initSignal);

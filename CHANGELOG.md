@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.18
+
+- Fix: chat requests timed out at exactly 120s when generating very large
+  outputs (a 24K-48K character `write` or 45K thinking), producing
+  "The operation was aborted due to timeout" and half-finished tool calls.
+  Root cause: `DEFAULT_TIMEOUT_MS` and WorkBuddy `CHAT_TIMEOUT_MS` were 120s,
+  while pi-ai's OpenAI/Anthropic SDK default is 10 minutes. Now a single
+  `chatTimeoutMs()` (default 600000, configurable via
+  `tandem.chatTimeoutMs` / `TANDEM_CHAT_TIMEOUT_MS`, 30s-1h) drives both the
+  pi-ai `timeoutMs` and the custom wire fetches; `prepare()` takes the larger
+  of the host value and ours so the host's 300s default does not clamp it back.
+- Docs: README config section, DESIGN timeout note and test count.
+- 153 tests.
+
 ## 0.1.17
 
 - Fix: Trae check-in now records and displays only the base `credits`
