@@ -193,7 +193,9 @@ export function toEntry(model: RawModel): CatalogEntry {
   return {
     id: model.id,
     name: model.name,
-    contextWindow: model.context,
+    // 广告上游声明的最大档：contextWindowOptions 里的最宽窗口（如 400K/1M 的 1M）；
+    // config.yaml 的 defaultModelContextWindow=1000000 表明客户端按最大档发请求。
+    contextWindow: model.contextMax,
     maxTokens: model.maxTokens,
     // video 永不上报：Anthropic Messages 传输没有 video 内容块，报了只会把「不支持」变成畸形请求
     input: model.vision ? ["text", "image"] : ["text"],

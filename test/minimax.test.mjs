@@ -143,6 +143,8 @@ test("catalog: 解析 config.yaml 的 models 块", () => {
 test("catalog: 目录条目（思考档位映射 / 不上报 video / 关闭思考）", () => {
   const [flash, m3, m27] = parseModels(CONFIG).map(toEntry);
 
+  assert.equal(flash.contextWindow, 1_000_000, "按 contextWindowOptions 的最大档广告");
+  assert.equal(m3.contextWindow, 512_000, "没声明 contextWindowOptions 时用 limit.context（下界）");
   assert.deepEqual(flash.input, ["text", "image"], "video 永不上报");
   assert.equal(flash.reasoning, true);
   // 上游没声明 minimal：pi 的 minimal 折进 low

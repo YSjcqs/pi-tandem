@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.20
+
+- Fix: MiniMax Code catalog now advertises the widest context window declared
+  by the client (`contextWindowOptions`, e.g. 400K/1M → 1M) instead of the
+  default `limit.context` (400K/512K). `~/.minimax/config.yaml` sets
+  `defaultModelContextWindow: 1000000`, so the official client itself sends
+  requests at the maximum tier; Pi's context meter/compaction was clamped at
+  400K. Models without `contextWindowOptions` still use `limit.context`.
+- 159 tests; provider contract check 10 invariants.
+
 ## 0.1.19
 
 - Fix: model list is now the union of every account's own catalog

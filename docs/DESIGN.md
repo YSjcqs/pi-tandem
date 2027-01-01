@@ -812,3 +812,12 @@ MiniMax 套餐接口（实测当前账号应答里没有任何倍率字段，所
   - **legacy 归属**：旧平台级快照只归属活跃账号，不再让每个账号都「同模型可用」；`poolCommand` 改为复用 `poolMembers()`。
   - **内存优先**：`refreshModels` 只在内存目录为空时恢复快照/`stored`，不覆盖刚 `setCatalog` 的新目录。
 - 新增回归：并集/活跃优先、auth 不被同模型加成选回、冷却后尊重 active 指针、企业专属模型路由、legacy 只归属活跃账号、空目录/异常不抹快照；provider 契约自检扩到 10 项（多账号并集、快照优先于 stored、单账号失败不清空）。**159 项测试**通过。
+
+## 18. MiniMax 最大上下文窗口（0.1.20）
+
+`~/.minimax/config.yaml` 对每个模型同时给 `limit.context`（默认档，400K/512K）与
+`contextWindowOptions`（可选档，含 1M），并用 `defaultModelContextWindow: 1000000`
+让官方客户端按最大档发请求。目录此前把 `limit.context` 当成 Pi 的
+`contextWindow` 广告，状态栏与压缩阈值被钳在 400K。现在 `toEntry()` 取
+`parseModels()` 已算出的 `contextMax`（`contextWindowOptions` 的最宽档）；
+没有该选项的模型仍用 `limit.context`，不虚报窗口。
