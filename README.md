@@ -167,8 +167,9 @@ CLI 与扩展共用 `PI_CODING_AGENT_DIR` 指向的同一套状态；`checkin` �
 | `checkinQuiet` | `TANDEM_CHECKIN_QUIET` | `false` | 静默（只写状态栏） |
 | `checkinRecheck` | `TANDEM_CHECKIN_RECHECK` | `true` | 跨北京零点补签 |
 | `chatTimeoutMs` | `TANDEM_CHAT_TIMEOUT_MS` | `600000` | 聊天请求总超时（毫秒，允许 30s–1h）；生成超大文档需要较长时间，默认对齐 Pi 官方 SDK 的 10 分钟。若仍需更久，另设 Pi 的 `httpIdleTimeoutMs`（默认 300000，无 SSE 帧的静默期上限） |
+| `minimaxMaximumContext` | `TANDEM_MINIMAX_MAX_CONTEXT` | `false` | MiniMax Code 广告最宽上下文窗口（如 1M）。客户端把 1M 标为「用量较高 / Higher usage」而非推荐档，请求侧也不带档位信号，故默认沿用 `limit.context`（400K/512K）。确需 1M 才打开 |
 
-其他：`WORKBUDDY_AUTH_FILE`、`WORKBUDDY_AT_REST_KEY`、`WORKBUDDY_APP_EXECUTABLE`；`MINIMAX_AUTH_FILE` / `MINIMAX_CONFIG_FILE` / `TANDEM_MINIMAX_SHARE`；`TRAE_STORAGE_DIR`（自定义 Trae 客户端数据目录）。Trae 凭据默认从本机客户端只读解密。
+其他：`WORKBUDDY_AUTH_FILE`、`WORKBUDDY_AT_REST_KEY`、`WORKBUDDY_APP_EXECUTABLE`；`MINIMAX_AUTH_FILE` / `MINIMAX_CONFIG_FILE` / `TANDEM_MINIMAX_SHARE`（`TANDEM_MINIMAX_MAX_CONTEXT` 见上表）；`TRAE_STORAGE_DIR`（自定义 Trae 客户端数据目录）。Trae 凭据默认从本机客户端只读解密。
 
 状态与凭据落在 `<PI_CODING_AGENT_DIR 或 ~/.pi/agent>/tandem/`：`credentials.json`、`state.json`、`catalog/`、`locks/`。扩展与 CLI 读同一套；`PI_CODING_AGENT_DIR` 覆盖 agent 目录时，`~/.pi/agent/settings.json` 也随之不适用。
 

@@ -288,3 +288,15 @@ pi-ai `timeoutMs` 与 WorkBuddy/Trae 自定义 wire 的 `AbortSignal.timeout` �
 README 补配置项与 `httpIdleTimeoutMs` 说明、DESIGN 超时常量/测试数同步、
 未跟踪的 `src/core/timeout.ts` 与 `test/core.test.mjs` 改动纳入提交、
 版本/CHANGELOG 统一。153 项测试通过、typecheck 0 错误、build/pack 109 文件、CLI 正常。
+
+## 0.1.20 发布前评审
+
+两路独立评审：发布一致性 OK with notes；正确性评审 **BLOCK**，指出无条件广告 1M
+与参考实现 `useMaximumContextWindow`（默认 false）、客户端「用量较高」徽标相反，
+且 tandem 请求侧无档位信号，可能把超档 prompt 送出并默认进入更贵档。
+按 P1 修正为默认关闭的开关（`tandem.minimaxMaximumContext` /
+`TANDEM_MINIMAX_MAX_CONTEXT`），并修掉 P2：`contextMax` 200K 地板、超大数字 Infinity、
+`map(toEntry)` 位置参数陷阱、文档因果断言与计费代价、测试覆盖（默认档/开关/
+fetchCatalog 接缝/小窗口/超大数字/FALLBACK 最宽档）。CHANGELOG 与 DESIGN §18 改写为
+「可选开关」口径，README 补配置项。162 项测试、typecheck 0、build/pack 109 文件、
+provider 契约 10 项、CLI 正常。

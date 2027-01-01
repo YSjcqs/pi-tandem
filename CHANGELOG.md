@@ -2,13 +2,20 @@
 
 ## 0.1.20
 
-- Fix: MiniMax Code catalog now advertises the widest context window declared
-  by the client (`contextWindowOptions`, e.g. 400K/1M → 1M) instead of the
-  default `limit.context` (400K/512K). `~/.minimax/config.yaml` sets
-  `defaultModelContextWindow: 1000000`, so the official client itself sends
-  requests at the maximum tier; Pi's context meter/compaction was clamped at
-  400K. Models without `contextWindowOptions` still use `limit.context`.
-- 159 tests; provider contract check 10 invariants.
+- Fix (default behavior unchanged): MiniMax Code advertised `limit.context`
+  (400K/512K) as Pi's `contextWindow`, while the client offers a wider
+  `contextWindowOptions` tier (1M). The widest tier is now available **behind
+  an opt-in switch**: `tandem.minimaxMaximumContext` in settings.json or
+  `TANDEM_MINIMAX_MAX_CONTEXT` (default `false`). The client marks 1M as
+  "Higher usage / 用量较高" (400K is "Recommended / 日常使用更省额度"), and
+  tandem's requests carry no context-tier signal, so advertising 1M by default
+  would let Pi skip compaction between 512K and 1M and could send a prompt past
+  the actual tier. Mirrors the reference implementation's
+  `useMaximumContextWindow` (default false).
+- Fix: `contextMax` no longer has a 200K floor (a model with `limit.context`
+  below 200K was over-reported), and non-finite numbers from a malformed
+  config.yaml can no longer reach `contextWindow` / the catalog snapshot.
+- 162 tests; provider contract check 10 invariants.
 
 ## 0.1.19
 

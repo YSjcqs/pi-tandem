@@ -10,7 +10,7 @@ process.env.MINIMAX_AUTH_FILE = join(clientDir, "auth.json");
 process.env.MINIMAX_CONFIG_FILE = join(clientDir, "config.yaml");
 
 const { credentialOf, discoverClient, readClientRecord, accountIdOf } = await import("../src/connectors/minimax/discover.ts");
-const { FALLBACK_MODELS, parseModels, thinkingMapOf, toEntry, fetchCatalog } = await import("../src/connectors/minimax/catalog.ts");
+const { FALLBACK_MODELS, parseModels, thinkingMapOf, toEntry, fetchCatalog, preferMaximumContext } = await import("../src/connectors/minimax/catalog.ts");
 const { nextGeneration, refreshClientCredential } = await import("../src/connectors/minimax/refresh.ts");
 const { minimaxWire } = await import("../src/connectors/minimax/wire.ts");
 const { createMinimaxConnector, shareState } = await import("../src/connectors/minimax/index.ts");
@@ -141,10 +141,17 @@ test("catalog: 解析 config.yaml 的 models 块", () => {
 });
 
 test("catalog: 目录条目（思考档位映射 / 不上报 video / 关闭思考）", () => {
-  const [flash, m3, m27] = parseModels(CONFIG).map(toEntry);
+  const raw = parseModels(CONFIG);
+  const [flash, m3, m27] = raw.map(toEntry);
 
-  assert.equal(flash.contextWindow, 1_000_000, "按 contextWindowOptions 的最大档广告");
-  assert.equal(m3.contextWindow, 512_000, "没声明 contextWindowOptions 时用 limit.context（下界）");
+  assert.equal(flash.contextWindow, 512_000, "默认广告 limit.context（推荐档），不无条件用最宽档");
+  assert.equal(m3.contextWindow, 512_000, "没声明 contextWindowOptions 时用 limit.context");
+  assert.equal(toEntry(raw[0], { widest: true }).contextWindow, 1_000_000, "打开开关才按 contextWindowOptions 的最大档广告");
+  assert.equal(toEntry(raw[1], { widest: true }).contextWindow, 512_000, "开关不影响没有选项的模型");
+  for (const model of FALLBACK_MODELS) {
+    assert.ok(toEntry(model, { widest: true }).contextWindow >= toEntry(model).contextWindow, `${model.id} 最宽档不小于默认档`);
+    assert.ok(toEntry(model, { widest: true }).contextWindow > 0, "回落清单的最宽档不能是 0");
+  }
   assert.deepEqual(flash.input, ["text", "image"], "video 永不上报");
   assert.equal(flash.reasoning, true);
   // 上游没声明 minimal：pi 的 minimal 折进 low
@@ -168,6 +175,63 @@ test("catalog: 目录条目（思考档位映射 / 不上报 video / 关闭思�
   assert.equal(m27.reasoning, false);
 
   assert.equal(thinkingMapOf({ ...FALLBACK_MODELS[1] }), undefined);
+});
+
+test("catalog: 最宽档默认关闭，环境变量/settings 可显式打开", () => {
+  const env = process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+  try {
+    delete process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+    assert.equal(preferMaximumContext(), false, "1M 是「用量较高」的非推荐档，默认不广告");
+    process.env["TANDEM_MINIMAX_MAX_CONTEXT"] = "true";
+    assert.equal(preferMaximumContext(), true);
+    process.env["TANDEM_MINIMAX_MAX_CONTEXT"] = "0";
+    assert.equal(preferMaximumContext(), false);
+  } finally {
+    if (env === undefined) delete process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+    else process.env["TANDEM_MINIMAX_MAX_CONTEXT"] = env;
+  }
+});
+
+test("catalog: limit.context 低于旧地板时不虚报窗口；超大数字不进目录", () => {
+  const small = parseModels(`    models:
+      Small:
+        name: Small
+        limit:
+          context: 100000
+          output: 8000
+`)[0];
+  assert.equal(small.context, 100_000);
+  assert.equal(small.contextMax, 100_000, "没有选项时 contextMax 应等于 limit.context");
+  assert.equal(toEntry(small, { widest: true }).contextWindow, 100_000, "不能把 100K 虚报成 200K");
+
+  const huge = parseModels(`    models:
+      Huge:
+        name: Huge
+        limit:
+          context: 400000
+          output: 8000
+        contextWindowOptions:
+          - 400000
+          - ${"9".repeat(400)}
+`)[0];
+  assert.ok(Number.isFinite(huge.contextMax), "超大数字不能变成 Infinity 进 contextWindow");
+});
+
+test("catalog: fetchCatalog 接缝按开关广告窗口", () => {
+  const env = process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+  try {
+    writeFileSync(process.env.MINIMAX_CONFIG_FILE, CONFIG);
+    delete process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+    let result = fetchCatalog();
+    assert.equal(result.ok && result.value[0].contextWindow, 512_000);
+    process.env["TANDEM_MINIMAX_MAX_CONTEXT"] = "true";
+    result = fetchCatalog();
+    assert.equal(result.ok && result.value[0].contextWindow, 1_000_000);
+  } finally {
+    if (env === undefined) delete process.env["TANDEM_MINIMAX_MAX_CONTEXT"];
+    else process.env["TANDEM_MINIMAX_MAX_CONTEXT"] = env;
+    process.env.MINIMAX_CONFIG_FILE = join(clientDir, "missing.yaml");
+  }
 });
 
 test("catalog: config.yaml 读不到时回落内置清单", () => {

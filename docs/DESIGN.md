@@ -733,7 +733,7 @@ tandem · 账号池
 | 2 | 未做 Trae 倍率注册表 | 只是 `label` 装饰；响应 1.4MB 且需分批/缓存/降级，成本远大于收益 |
 | 3 | 未做 MiniMax 会员面板 / `independent` 模式 | 前者字段各家不同；后者待 Q8 实测，属开放问题 |
 
-（当时状态：63 项测试通过；当前 159 项，见 §16 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
+（当时状态：63 项测试通过；当前 162 项，见 §17 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
 
 ### P4 追加：账号切换优先同类型模型
 
@@ -813,11 +813,16 @@ MiniMax 套餐接口（实测当前账号应答里没有任何倍率字段，所
   - **内存优先**：`refreshModels` 只在内存目录为空时恢复快照/`stored`，不覆盖刚 `setCatalog` 的新目录。
 - 新增回归：并集/活跃优先、auth 不被同模型加成选回、冷却后尊重 active 指针、企业专属模型路由、legacy 只归属活跃账号、空目录/异常不抹快照；provider 契约自检扩到 10 项（多账号并集、快照优先于 stored、单账号失败不清空）。**159 项测试**通过。
 
-## 18. MiniMax 最大上下文窗口（0.1.20）
+## 18. MiniMax 最宽上下文窗口开关（0.1.20）
 
-`~/.minimax/config.yaml` 对每个模型同时给 `limit.context`（默认档，400K/512K）与
-`contextWindowOptions`（可选档，含 1M），并用 `defaultModelContextWindow: 1000000`
-让官方客户端按最大档发请求。目录此前把 `limit.context` 当成 Pi 的
-`contextWindow` 广告，状态栏与压缩阈值被钳在 400K。现在 `toEntry()` 取
-`parseModels()` 已算出的 `contextMax`（`contextWindowOptions` 的最宽档）；
-没有该选项的模型仍用 `limit.context`，不虚报窗口。
+`~/.minimax/config.yaml` 对每个模型同时给 `limit.context`（推荐档 400K/512K）与
+`contextWindowOptions`（可选档，含 1M），并有 `defaultModelContextWindow: 1000000`
+这一客户端本地默认项。**但 1M 被客户端标为 `Higher usage` /「用量较高」徽标，400K 才是
+`Recommended` /「日常使用更省额度」**；参考实现 `connect/dsh-minimax-connect` 的
+`useMaximumContextWindow` 也是默认 false 的开关。tandem 的请求侧（`minimax/wire.ts`）
+不带任何档位信号，因此把 1M 无条件广告给 Pi 只会抬高本地压缩阈值，不向上游切档。
+
+据此 `toEntry()` 默认沿用 `limit.context`，仅在
+`tandem.minimaxMaximumContext` / `TANDEM_MINIMAX_MAX_CONTEXT` 打开时才取
+`parseModels()` 算出的 `contextMax`。同时修掉 `contextMax` 的 200K 地板（会虚报小窗口）
+与畸形超大数字导致的 `Infinity`。162 项测试通过（含默认档、开关、fetchCatalog 接缝、小窗口、超大数字）。

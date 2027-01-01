@@ -6,9 +6,13 @@
  */
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { configBool } from "../../core/fields.ts";
+import { readJsonObject } from "../../core/jsonfile.ts";
+import { agentDir } from "../../core/paths.ts";
 import type { CatalogEntry, Result, ThinkingLevel } from "../../core/types.ts";
 
-import { configFile } from "./facts.ts";
+import { configFile, MAX_CONTEXT_ENV, MAX_CONTEXT_SETTING } from "./facts.ts";
 
 const EFFORT_LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -31,7 +35,7 @@ function blank(id: string): RawModel {
     id,
     name: id,
     context: 200_000,
-    contextMax: 200_000,
+    contextMax: 0,
     maxTokens: 128_000,
     vision: false,
     video: false,
@@ -45,8 +49,8 @@ function blank(id: string): RawModel {
 export const FALLBACK_MODELS: readonly RawModel[] = [
   { ...blank("MiniMax-M3.1-Flash"), name: "M3.1 Flash", context: 512_000, contextMax: 1_000_000, maxTokens: 128_000, vision: true, video: true, thinking: "forced_on", efforts: ["default", ...EFFORT_LEVELS], defaultEffort: "default" },
   { ...blank("MiniMax-M3"), name: "M3", context: 512_000, contextMax: 1_000_000, maxTokens: 128_000, vision: true, video: true, thinking: "switchable" },
-  { ...blank("MiniMax-M2.7-highspeed"), name: "M2.7 highspeed", context: 200_000, maxTokens: 128_000 },
-  { ...blank("MiniMax-M2.7"), name: "M2.7", context: 200_000, maxTokens: 128_000 },
+  { ...blank("MiniMax-M2.7-highspeed"), name: "M2.7 highspeed", context: 200_000, contextMax: 200_000, maxTokens: 128_000 },
+  { ...blank("MiniMax-M2.7"), name: "M2.7", context: 200_000, contextMax: 200_000, maxTokens: 128_000 },
 ];
 
 function indentOf(line: string): number {
@@ -93,8 +97,11 @@ export function parseModels(text: string): RawModel[] {
     }
     const context = /^\s{8,12}context:\s*(\d+)\s*$/u.exec(line);
     if (context !== null) {
-      current.context = Number(context[1]);
-      current.contextMax = Math.max(current.contextMax, current.context);
+      const value = Number(context[1]);
+      if (!Number.isFinite(value)) continue;
+      current.context = value;
+      // 没有 contextWindowOptions 时 contextMax 就等于 limit.context，不虚报窗口
+      current.contextMax = Math.max(current.contextMax, value);
       continue;
     }
     const output = /^\s{8,12}output:\s*(\d+)\s*$/u.exec(line);
@@ -164,7 +171,9 @@ export function parseModels(text: string): RawModel[] {
     if (inContextOptions) {
       const option = /^\s{10,16}-\s*(\d+)\s*$/u.exec(line);
       if (option !== null) {
-        current.contextMax = Math.max(current.contextMax, Number(option[1]));
+        const value = Number(option[1]);
+        // 超大数字会变 Infinity 并经 contextWindow 落到压缩阈值/快照，直接丢弃
+        if (Number.isFinite(value)) current.contextMax = Math.max(current.contextMax, value);
         continue;
       }
       if (!/^\s*$/u.test(line) && indentOf(line) <= 8) inContextOptions = false;
@@ -188,14 +197,24 @@ export function thinkingMapOf(model: RawModel): CatalogEntry["thinkingLevelMap"]
   return map;
 }
 
-export function toEntry(model: RawModel): CatalogEntry {
+/** 是否广告最宽档（默认关闭）：1M 档在上游被标为「用量较高 / Higher usage」，非推荐档。 */
+export function preferMaximumContext(): boolean {
+  const env = process.env[MAX_CONTEXT_ENV];
+  if (env !== undefined && env.trim() !== "") return configBool(env, false);
+  const section = readJsonObject(join(agentDir(), "settings.json"))["tandem"];
+  const value = typeof section === "object" && section !== null && !Array.isArray(section)
+    ? (section as Record<string, unknown>)[MAX_CONTEXT_SETTING] : undefined;
+  return configBool(value, false);
+}
+
+export function toEntry(model: RawModel, options: { widest?: boolean } = {}): CatalogEntry {
   const thinkingLevelMap = thinkingMapOf(model);
   return {
     id: model.id,
     name: model.name,
-    // 广告上游声明的最大档：contextWindowOptions 里的最宽窗口（如 400K/1M 的 1M）；
-    // config.yaml 的 defaultModelContextWindow=1000000 表明客户端按最大档发请求。
-    contextWindow: model.contextMax,
+    // 默认广告 limit.context（推荐档）；打开开关才用 contextWindowOptions 的最宽档。
+    // 请求侧不带档位信号，广告 1M 会让 Pi 在 512K~1M 不压缩，可能把超档 prompt 送出去。
+    contextWindow: options.widest === true ? model.contextMax : model.context,
     maxTokens: model.maxTokens,
     // video 永不上报：Anthropic Messages 传输没有 video 内容块，报了只会把「不支持」变成畸形请求
     input: model.vision ? ["text", "image"] : ["text"],
@@ -214,8 +233,9 @@ export function fetchCatalog(): Result<CatalogEntry[]> {
   try {
     text = readFileSync(configFile(), "utf8");
   } catch {
-    return { ok: true, value: FALLBACK_MODELS.map(toEntry) };
+    return { ok: true, value: FALLBACK_MODELS.map((model) => toEntry(model, { widest: preferMaximumContext() })) };
   }
   const models = parseModels(text);
-  return { ok: true, value: (models.length > 0 ? models : [...FALLBACK_MODELS]).map(toEntry) };
+  const widest = preferMaximumContext();
+  return { ok: true, value: (models.length > 0 ? models : [...FALLBACK_MODELS]).map((model) => toEntry(model, { widest })) };
 }

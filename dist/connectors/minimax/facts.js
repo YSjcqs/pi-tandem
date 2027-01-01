@@ -33,6 +33,9 @@ export const CONFIG_FILE_ENV = "MINIMAX_CONFIG_FILE";
 /** 共享轮换开关：环境变量优先于偏好设置。 */
 export const SHARE_ENV = "TANDEM_MINIMAX_SHARE";
 export const SHARE_PREF = "minimax.shareClientStore";
+/** 广告最宽上下文档（默认关闭）：客户端把 1M 标为「用量较高」，参考实现也是开关默认 false。 */
+export const MAX_CONTEXT_ENV = "TANDEM_MINIMAX_MAX_CONTEXT";
+export const MAX_CONTEXT_SETTING = "minimaxMaximumContext";
 function home() {
     return process.env["USERPROFILE"] ?? process.env["HOME"] ?? homedir();
 }
