@@ -6,18 +6,18 @@
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { checkinAccount } from "../core/checkin.ts";
-import { activeCredential, freshCredential, lastRefreshError, needsRefresh } from "../core/credentials.ts";
+import { activeCredential, freshCredential, lastRefreshError, needsRefresh, poolMembers } from "../core/credentials.ts";
 import { displayLabel, maskLabel, scrub } from "../core/secrets.ts";
 import { hostAllowed } from "../core/http.ts";
 import { CONNECTORS, connectorIds, findConnector } from "../core/registry.ts";
 import type { CheckinScheduler } from "../core/scheduler.ts";
 import { beijingDay, getRecord, recordKey } from "../core/state.ts";
-import type { Connector, Credential } from "../core/types.ts";
+import type { CatalogEntry, Connector, Credential } from "../core/types.ts";
 import { activeAccountId, listAccounts, removeAccount, saveAccount, setActive } from "../core/vault.ts";
 import { getPref } from "../core/state.ts";
 import { rankPool } from "../core/failover.ts";
 import { currentModelId } from "../core/credentials.ts";
-import { readCatalogSnapshot } from "../core/catalog-cache.ts";
+import { writeAccountCatalog } from "../core/catalog-cache.ts";
 import { probeAtRestKey } from "../connectors/workbuddy/desktop-key.ts";
 import { growthStatus, runGrowthStreak, runGrowthTasks, runGrowthTravel, supportsGrowth } from "../connectors/workbuddy/growth.ts";
 import { atRestKey } from "../connectors/workbuddy/at-rest.ts";
@@ -151,17 +151,8 @@ function poolCommand(ctx: ExtensionCommandContext): void {
     const accounts = listAccounts(connector.id);
     lines.push(fmt.poolPlatformLine(connector.name, accounts.length));
     if (accounts.length === 0) { lines.push(fmt.poolNoAccountsLine()); continue; }
-    const ranked = rankPool(accounts.map((account) => {
-      const measured = map[`${connector.id}:${account.accountId}`];
-      const expiry = account.extra["expiresAtMs"];
-      const modelIds = readCatalogSnapshot(connector.id).map((entry) => entry.id);
-      return {
-        accountId: account.accountId,
-        ...(modelIds.length > 0 ? { modelIds } : {}),
-        ...(typeof expiry === "number" ? { expiresAtMs: expiry } : {}),
-        ...(measured === undefined ? {} : { outcome: measured.outcome as never, outcomeAt: measured.at }),
-      };
-    }), Date.now(), currentModelId(connector.id));
+    // 与换号打分同源：直接复用 poolMembers，避免两处 fallback 逻辑漂移
+    const ranked = rankPool(poolMembers(connector), Date.now(), currentModelId(connector.id));
     const active = activeAccountId(connector.id);
     for (const account of accounts) {
       const found = ranked.find((entry) => entry.accountId === account.accountId);
@@ -434,18 +425,40 @@ async function checkinCommand(deps: TandemDeps, id: string | undefined, ctx: Ext
 async function modelsCommand(id: string | undefined, ctx: ExtensionCommandContext): Promise<void> {
   const connector = requireConnector(id, ctx);
   if (connector === undefined) return;
-  const credential = await activeCredential(connector, ctx.signal, { refresh: true });
-  if (credential === undefined) {
+  const accounts = listAccounts(connector.id);
+  if (accounts.length === 0) {
     ctx.ui.notify(fmt.noAccounts(connector.name), "warning");
     return;
   }
-  const result = await connector.catalog(credential, ctx.signal ?? AbortSignal.timeout(30_000));
-  if (!result.ok) {
-    ctx.ui.notify(fmt.catalogFailed(result.reason), "error");
+  // 与 Pi 的 /model 一致：平台模型 = 所有账号目录的并集（企业号/个人号目录不同）。
+  // 单个账号拉取失败只丢它自己那份，全部失败才报错。
+  const active = activeAccountId(connector.id);
+  const ordered = [...accounts].sort((a, b) => Number(b.accountId === active) - Number(a.accountId === active));
+  const seen = new Map<string, CatalogEntry>();
+  let lastReason = "";
+  for (const account of ordered) {
+    let result;
+    try {
+      const credential = await freshCredential(connector, account, ctx.signal);
+      result = await connector.catalog(credential, ctx.signal ?? AbortSignal.timeout(30_000));
+    } catch {
+      continue;
+    }
+    // 空目录不写：不能把该账号已有快照抹成空（那会让它的模型从并集里消失）
+    if (!result.ok || result.value.length === 0) { lastReason = result.ok ? "没有返回模型" : result.reason; continue; }
+    writeAccountCatalog(connector.id, account.accountId, result.value);
+    for (const entry of result.value) {
+      if (seen.has(entry.id)) continue;
+      seen.set(entry.id, entry);
+    }
+  }
+  if (seen.size === 0) {
+    ctx.ui.notify(fmt.catalogFailed(lastReason === "" ? "没有返回模型" : lastReason), "error");
     return;
   }
-  const lines = result.value.map((entry) => fmt.modelLine(entry));
-  ctx.ui.notify(`${fmt.modelsHeader(connector.name, result.value.length)}\n${lines.join("\n")}`, "info");
+  const entries = [...seen.values()];
+  const lines = entries.map((entry) => fmt.modelLine(entry));
+  ctx.ui.notify(`${fmt.modelsHeader(connector.name, entries.length)}\n${lines.join("\n")}`, "info");
 }
 
 async function doctorCommand(deps: TandemDeps, ctx: ExtensionCommandContext): Promise<void> {  const lines = [fmt.doctorHeader()];

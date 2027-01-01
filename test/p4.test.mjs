@@ -352,3 +352,14 @@ test("cli: 企业账号在 status 标注且不参与 checkin", () => {
   assert.match(run("status"), /企业账号/u, "CLI status 必须标注企业账号");
   assert.match(run("checkin", "--all"), /没有可签到的账号/u, "企业账号不发签到请求");
 });
+
+test("failover: 同模型加成不能把 auth 账号选回来", () => {
+  const members = [
+    { accountId: "dead", outcome: "auth", outcomeAt: NOW, modelIds: ["m1"] },
+    { accountId: "live", outcome: "unknown", modelIds: ["m2"] },
+  ];
+  // auth 是 -1000 分，同模型 +1000 后恰好 0 分；只看分数会把它选回来（实测反复 401）
+  assert.equal(pickAccount(members, [], NOW, "m1")?.accountId, "live");
+  assert.equal(rankPool(members, NOW, "m1").find((entry) => entry.accountId === "dead").eligible, false);
+  assert.equal(rankPool(members, NOW, "m1").find((entry) => entry.accountId === "live").eligible, true);
+});

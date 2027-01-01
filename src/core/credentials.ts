@@ -7,8 +7,8 @@
  */
 
 import { messageOf } from "./fields.ts";
-import { readCatalogSnapshot } from "./catalog-cache.ts";
-import { pickAccount, type PoolMember, type PoolOutcome } from "./failover.ts";
+import { readAccountCatalog, readLegacyCatalog } from "./catalog-cache.ts";
+import { cooledOutcome, pickAccount, supportsModel, type PoolMember, type PoolOutcome } from "./failover.ts";
 import { withFileLock } from "./lock.ts";
 import { lockPath } from "./paths.ts";
 import { getPref, setPref } from "./state.ts";
@@ -71,13 +71,24 @@ export function currentModelId(connectorId?: string): string | undefined {
   return typeof legacy === "string" && legacy !== "" ? legacy : Object.values(map)[0];
 }
 
-function poolMembers(connector: Connector): PoolMember[] {
+/**
+ * 账号池成员：每个账号各自目录里的模型集合（企业号与个人号的目录不同）。
+ * 还没有按账号快照时回落旧版平台级快照，保持升级前的行为。
+ */
+export function poolMembers(connector: Connector): PoolMember[] {
   const outcomes = readOutcomes();
-  // 目录快照是平台级（同平台各账号共享同一份目录），作为每个账号的可用模型集合
-  const modelIds = readCatalogSnapshot(connector.id).map((entry) => entry.id);
-  return listAccounts(connector.id).map((account) => {
+  const accounts = listAccounts(connector.id);
+  const active = activeAccountId(connector.id) ?? activeAccount(connector.id)?.accountId;
+  const perAccount = accounts.map((account) => readAccountCatalog(connector.id, account.accountId));
+  // 旧版平台级快照没有账号归属：只在还没有任何按账号快照时，归属给活跃账号
+  // （那份目录本来就是活跃账号拉的，不能当成人人有份）
+  const legacy = perAccount.some((entries) => entries.length > 0) ? [] : readLegacyCatalog(connector.id);
+  return accounts.map((account, index) => {
     const measured = outcomes[`${connector.id}:${account.accountId}`];
     const expiry = account.extra["expiresAtMs"];
+    const own = perAccount[index]!;
+    const entries = own.length > 0 ? own : account.accountId === active ? legacy : [];
+    const modelIds = entries.map((entry) => entry.id);
     return {
       accountId: account.accountId,
       ...(modelIds.length > 0 ? { modelIds } : {}),
@@ -94,11 +105,22 @@ function selectCredential(connector: Connector): Credential | undefined {
   const active = activeAccountId(connector.id);
   const members = poolMembers(connector);
   // 只有当前账号（或无 active 时）出现失败结论才触发换号；正常请求不覆盖用户选择
+  const now = Date.now();
   const activeMember = members.find((member) => member.accountId === active);
+  // 冷却过期的结论按 unknown 处理：额度耗尽的号 30 分钟后恢复候选，
+  // 否则用户显式 /tandem use 切回去也会被立刻换走
+  const activeOutcome = activeMember === undefined ? undefined : cooledOutcome(activeMember, now);
+  const modelId = currentModelId(connector.id);
+  // 当前模型不在活跃账号的目录里、但有别的可用账号有（企业号专属模型 vs 个人号）→ 换到有它的号。
+  // 模型列表是各账号并集，不这样路由的话第一次选企业专属模型会用个人号 token 发出去直接失败。
+  const modelMismatch = activeMember?.modelIds !== undefined
+    && !supportsModel(activeMember, modelId)
+    && members.some((member) => member.accountId !== active && cooledOutcome(member, now) !== "auth" && supportsModel(member, modelId));
   const needsSwitch = active === undefined
-    || (activeMember?.outcome !== undefined && ["auth", "quota", "rate_limited", "model_busy"].includes(activeMember.outcome));
+    || (activeOutcome !== undefined && ["auth", "quota", "rate_limited", "model_busy"].includes(activeOutcome))
+    || modelMismatch;
   if (!needsSwitch) return activeAccount(connector.id);
-  const chosen = pickAccount(members, active === undefined ? [] : [active], Date.now(), currentModelId(connector.id));
+  const chosen = pickAccount(members, active === undefined ? [] : [active], now, modelId);
   const chosenId = chosen === undefined ? active : chosen.accountId;
   if (chosenId !== undefined && chosenId !== active) setActive(connector.id, chosenId);
   return accounts.find((account) => account.accountId === chosenId) ?? activeAccount(connector.id);

@@ -57,7 +57,9 @@ export function scoreMember(member, now, maxBalance) {
             reason += "；额度 7d 内到期";
         }
     }
-    return { accountId: member.accountId, score, reason, modelMatch: false };
+    // 可候选性与分数分开算：auth 是 -1000 分，但「同模型可用」的 +1000 加成
+    // 能把它抬到 0 分，只看分数会把已失效的号选回来（实测反复 401）。
+    return { accountId: member.accountId, score, reason, modelMatch: false, eligible: outcome !== "auth" };
 }
 const MODEL_MATCH_BONUS = 1000;
 /** 当前模型是否在该账号的目录里；`modelIds` 未知时按不匹配处理（不猜）。 */
@@ -79,7 +81,7 @@ export function rankPool(members, now = Date.now(), currentModelId) {
 /** 选下一个可用账号；`exclude` 是本次已试过的账号（换号时传当前号）。 */
 export function pickAccount(members, exclude = [], now = Date.now(), currentModelId) {
     const excluded = new Set(exclude);
-    const ranked = rankPool(members, now, currentModelId).filter((entry) => !excluded.has(entry.accountId) && entry.score > -100);
+    const ranked = rankPool(members, now, currentModelId).filter((entry) => !excluded.has(entry.accountId) && entry.eligible);
     return ranked[0];
 }
 /** 是否有多个账号值得开自动换号。 */

@@ -90,3 +90,78 @@ test("catalog-cache: 快照条目校验过严时拒绝残缺条目", () => {
   assert.equal(entries.length, 1, "缺 input/reasoning/cost 的条目应被丢弃");
   assert.equal(entries[0].id, "good");
 });
+
+test("catalog-cache: 按账号快照取并集，活跃账号的同名模型优先", async () => {
+  const { readAccountCatalog, readCatalogUnion, writeAccountCatalog } = await import("../src/core/catalog-cache.ts");
+  const entry = (id, name = id) => ({
+    id, name, contextWindow: 1000, maxTokens: 100, input: ["text"], reasoning: false,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
+  writeAccountCatalog("cred-union", "ent", [entry("shared", "企业版"), entry("ent-only")]);
+  writeAccountCatalog("cred-union", "personal", [entry("shared", "个人版"), entry("personal-only")]);
+  assert.deepEqual(readAccountCatalog("cred-union", "ent").map((e) => e.id), ["shared", "ent-only"]);
+  assert.deepEqual(readAccountCatalog("cred-union", "personal").map((e) => e.id), ["shared", "personal-only"]);
+
+  // 活跃账号排前：同名模型取活跃账号那份
+  const withActivePersonal = readCatalogUnion("cred-union", ["personal", "ent"]);
+  assert.deepEqual(withActivePersonal.map((e) => e.id), ["shared", "personal-only", "ent-only"]);
+  assert.equal(withActivePersonal[0].name, "个人版");
+  const withActiveEnt = readCatalogUnion("cred-union", ["ent", "personal"]);
+  assert.equal(withActiveEnt[0].name, "企业版");
+});
+
+test("credentials: 冷却过期的结论不再强制换号，尊重 active 指针", async () => {
+  const connector = fakeConnector({ credentialMode: "mirror" });
+  const base = { label: "X", accessToken: "t", source: "login", extra: {} };
+  saveAccount(connector.id, { ...base, accountId: "q1" });
+  saveAccount(connector.id, { ...base, accountId: "q2" }, { activate: false });
+  setActive(connector.id, "q1");
+  recordPoolOutcome(connector.id, "q1", "quota");
+  // 把结论时间挪到 30 分钟冷却之外
+  const { setPref, getPref } = await import("../src/core/state.ts");
+  const map = getPref("pool.outcomes");
+  map[`${connector.id}:q1`].at = Date.now() - 31 * 60_000;
+  setPref("pool.outcomes", map);
+  const chosen = await activeCredential(connector, undefined, { refresh: false });
+  assert.equal(chosen?.accountId, "q1", "额度冷却结束后不应再把用户选的号换走");
+});
+
+test("credentials: 当前模型不在活跃账号目录里时，切到有它的账号（企业专属模型路由）", async () => {
+  const { writeAccountCatalog } = await import("../src/core/catalog-cache.ts");
+  const entry = (id) => ({
+    id, name: id, contextWindow: 1000, maxTokens: 100, input: ["text"], reasoning: false,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
+  const connector = fakeConnector({ credentialMode: "mirror" });
+  const base = { label: "X", accessToken: "t", source: "login", extra: {} };
+  saveAccount(connector.id, { ...base, accountId: "ent" });
+  saveAccount(connector.id, { ...base, accountId: "personal" }, { activate: false });
+  setActive(connector.id, "personal");
+  writeAccountCatalog(connector.id, "ent", [entry("ent-only"), entry("shared")]);
+  writeAccountCatalog(connector.id, "personal", [entry("personal-only"), entry("shared")]);
+
+  recordCurrentModel("personal-only", connector.id);
+  assert.equal((await activeCredential(connector, undefined, { refresh: false }))?.accountId, "personal", "活跃账号有该模型就不换");
+
+  // 选了企业专属模型：个人号没有它，应自动路由到有它的企业号
+  recordCurrentModel("ent-only", connector.id);
+  assert.equal((await activeCredential(connector, undefined, { refresh: false }))?.accountId, "ent", "应切到有该模型的账号");
+});
+
+test("credentials: 旧版平台级快照只归属活跃账号（不能当成人人有份）", async () => {
+  const { poolMembers } = await import("../src/core/credentials.ts");
+  const { writeCatalogSnapshot } = await import("../src/core/catalog-cache.ts");
+  const entry = (id) => ({
+    id, name: id, contextWindow: 1000, maxTokens: 100, input: ["text"], reasoning: false,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
+  const connector = fakeConnector({ id: "cred-legacy", credentialMode: "mirror" });
+  const base = { label: "X", accessToken: "t", source: "login", extra: {} };
+  saveAccount(connector.id, { ...base, accountId: "legacy-active" });
+  saveAccount(connector.id, { ...base, accountId: "legacy-other" }, { activate: false });
+  setActive(connector.id, "legacy-active");
+  writeCatalogSnapshot(connector.id, [entry("legacy-model")]);
+  const members = poolMembers(connector);
+  assert.deepEqual(members.find((m) => m.accountId === "legacy-active")?.modelIds, ["legacy-model"]);
+  assert.equal(members.find((m) => m.accountId === "legacy-other")?.modelIds, undefined, "非活跃账号不能继承旧版平台快照");
+});

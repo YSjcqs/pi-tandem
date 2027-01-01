@@ -19,6 +19,7 @@ const { registerTandemCommand } = await import("../src/ui/commands.ts");
 const { CheckinScheduler } = await import("../src/core/scheduler.ts");
 const { listAccounts, saveAccount, activeAccountId } = await import("../src/core/vault.ts");
 const { argumentCompletions, SUBCOMMANDS } = await import("../src/ui/completions.ts");
+const { readAccountCatalog, readCatalogUnion } = await import("../src/core/catalog-cache.ts");
 
 // 命令测试绝不发真实业务请求：签到/目录/积分一律拦成失败，只验命令路径与文案
 globalThis.fetch = async () => new Response(JSON.stringify({ code: 500, msg: "stubbed" }), {
@@ -171,6 +172,48 @@ test("share / key / logout / models 边界：不支持的操作有明确文案",
   assert.match(r.lastNotice().text, /找不到要移除的账号/u);
   r = await run("models trae");
   assert.match(r.lastNotice().text, /还没有账号|目录|失败/u);
+});
+
+test("models: 各账号目录取并集，空目录/异常不抹掉该账号已有快照", async () => {
+  const trae = findConnector("trae");
+  const entry = (id) => ({
+    id, name: id, contextWindow: 1000, maxTokens: 100, input: ["text"], reasoning: false,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
+  saveAccount(trae.id, { ...cred("mm1", "A"), accountId: "mm1" });
+  saveAccount(trae.id, { ...cred("mm2", "B"), accountId: "mm2" }, { activate: false });
+  const original = trae.catalog;
+  try {
+    trae.catalog = async (c) => ({ ok: true, value: c.accountId === "mm1" ? [entry("model-a")] : [] });
+    let r = await run("models trae");
+    assert.match(r.lastNotice().text, /1 个模型/u, "并集里只算成功返回的账号");
+    assert.match(r.lastNotice().text, /model-a/u);
+    assert.equal(readAccountCatalog(trae.id, "mm1").length, 1);
+    assert.equal(readAccountCatalog(trae.id, "mm2").length, 0, "空目录不写快照");
+
+    // 该账号后续返回空/抛异常：不能把它已有的快照抹掉
+    trae.catalog = async () => ({ ok: true, value: [] });
+    r = await run("models trae");
+    assert.equal(r.lastNotice().type, "error");
+    assert.equal(readAccountCatalog(trae.id, "mm1").length, 1, "空目录不能清空已有快照");
+
+    trae.catalog = async (c) => {
+      if (c.accountId === "mm1") throw new Error("boom");
+      return { ok: true, value: [entry("model-b")] };
+    };
+    r = await run("models trae");
+    assert.match(r.lastNotice().text, /model-b/u, "单个账号抛异常不影响其它账号");
+    assert.equal(readAccountCatalog(trae.id, "mm1").length, 1, "异常不能清空已有快照");
+    assert.deepEqual(readCatalogUnion(trae.id, ["mm1", "mm2"]).map((e) => e.id), ["model-a", "model-b"]);
+  } finally {
+    trae.catalog = original;
+    const { removeAccount } = await import("../src/core/vault.ts");
+    removeAccount(trae.id, "mm1");
+    removeAccount(trae.id, "mm2");
+    const { writeAccountCatalog } = await import("../src/core/catalog-cache.ts");
+    writeAccountCatalog(trae.id, "mm1", []);
+    writeAccountCatalog(trae.id, "mm2", []);
+  }
 });
 
 test("补全：所有子命令与关键组合都给完整参数文本", async () => {

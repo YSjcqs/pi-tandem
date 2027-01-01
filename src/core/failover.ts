@@ -30,6 +30,8 @@ export interface PoolScore {
   reason: string;
   /** 是否命中「当前模型可用」优先档。 */
   modelMatch: boolean;
+  /** 是否为可候选账号：凭据失效（auth）的号在重新登录前一律排除。 */
+  eligible: boolean;
 }
 
 const OUTCOME_SCORE: Readonly<Record<PoolOutcome, number>> = {
@@ -76,7 +78,9 @@ export function scoreMember(member: PoolMember, now: number, maxBalance: number)
     else if (days <= 3) { score += 10; reason += "；额度 3d 内到期"; }
     else if (days <= 7) { score += 3; reason += "；额度 7d 内到期"; }
   }
-  return { accountId: member.accountId, score, reason, modelMatch: false };
+  // 可候选性与分数分开算：auth 是 -1000 分，但「同模型可用」的 +1000 加成
+  // 能把它抬到 0 分，只看分数会把已失效的号选回来（实测反复 401）。
+  return { accountId: member.accountId, score, reason, modelMatch: false, eligible: outcome !== "auth" };
 }
 
 const MODEL_MATCH_BONUS = 1000;
@@ -110,7 +114,7 @@ export function pickAccount(
   currentModelId?: string,
 ): PoolScore | undefined {
   const excluded = new Set(exclude);
-  const ranked = rankPool(members, now, currentModelId).filter((entry) => !excluded.has(entry.accountId) && entry.score > -100);
+  const ranked = rankPool(members, now, currentModelId).filter((entry) => !excluded.has(entry.accountId) && entry.eligible);
   return ranked[0];
 }
 

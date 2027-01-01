@@ -6,13 +6,13 @@
  * 这样工具调用、usage、取消、压缩行为与内置 provider 完全一致。
  */
 import { anthropicMessagesApi, openAICompletionsApi } from "@earendil-works/pi-ai/compat";
-import { readCatalogSnapshot, writeCatalogSnapshot } from "./catalog-cache.js";
-import { activeCredential } from "./credentials.js";
+import { readCatalogUnion, writeAccountCatalog } from "./catalog-cache.js";
+import { activeCredential, freshCredential } from "./credentials.js";
 import { displayLabel, scrub } from "./secrets.js";
 import { hostAllowed } from "./http.js";
 import { chatTimeoutMs } from "./timeout.js";
 import { isCustomWire } from "./types.js";
-import { activeAccount, listAccounts } from "./vault.js";
+import { activeAccount, activeAccountId, listAccounts } from "./vault.js";
 export function createConnectorProvider(connector) {
     const wire = connector.wire;
     const custom = isCustomWire(wire);
@@ -84,13 +84,27 @@ export function createConnectorProvider(connector) {
         ...(entry.compat === undefined ? {} : { compat: entry.compat }),
     });
     const sourceOf = (credential) => `${connector.name} · ${displayLabel(credential.label, credential.accountId)}`;
+    /** 活跃账号排最前：同名模型取活跃账号那份（窗口/倍率/标签跟着当前账号走）。 */
+    const orderedAccountIds = () => {
+        const active = activeAccountId(connector.id);
+        const ids = listAccounts(connector.id).map((account) => account.accountId);
+        return active === undefined ? ids : [active, ...ids.filter((id) => id !== active)];
+    };
+    // 模型列表是平台上所有账号目录的并集：企业号与个人号的目录不同，
+    // 只取活跃账号会把另一个账号专属的模型（企业号的 Claude/GPT 等）从 /model 里弄没。
+    const currentCatalog = () => readCatalogUnion(connector.id, orderedAccountIds());
     // 先用自有快照填充，刷新发生之前也有模型可用（Pi 的启动刷新是离线阶段）
     const initial = activeAccount(connector.id);
     let models = initial === undefined
         ? []
-        : readCatalogSnapshot(connector.id).map((entry) => toModel(entry, initial));
+        : currentCatalog().map((entry) => toModel(entry, initial));
+    const rebuildModels = (seed) => {
+        const credential = seed ?? activeAccount(connector.id);
+        return credential === undefined ? [] : currentCatalog().map((entry) => toModel(entry, credential));
+    };
     const setCatalog = (entries, credential) => {
-        models = entries.map((entry) => toModel(entry, credential));
+        writeAccountCatalog(connector.id, credential.accountId, entries);
+        models = rebuildModels(credential);
     };
     const provider = {
         id: connector.id,
@@ -136,29 +150,46 @@ export function createConnectorProvider(connector) {
         async refreshModels(context) {
             // 没有我们自己的凭据就不接管目录：Pi 持久化的目录可能属于另一个同 id 的扩展，
             // 拿别人的目录配我们的（不存在的）凭据只会让请求以 401 失败。
-            if (listAccounts(connector.id).length === 0)
+            const accounts = listAccounts(connector.id);
+            if (accounts.length === 0)
                 return;
-            if (context.stored !== undefined) {
-                const restored = context.stored.models.filter((model) => model.provider === connector.id
-                    && model.api !== undefined
-                    && hostAllowed(String(model.baseUrl ?? ""), connector.hosts));
-                if (restored.length > 0 && !(await context.publish({ update: () => (models = restored) })))
-                    return;
+            // 只有内存里还没有模型（刚升级/新账号）才需要恢复：自有快照并集优先于 Pi 持久化的 stored。
+            // 内存里已有更新结果时绝不 publish 旧快照——那会盖掉刚 setCatalog 进来的新目录。
+            if (models.length === 0) {
+                const snapshot = rebuildModels(undefined);
+                if (snapshot.length > 0) {
+                    if (!(await context.publish({ update: () => (models = snapshot) })))
+                        return;
+                }
+                else if (context.stored !== undefined) {
+                    const restored = context.stored.models.filter((model) => model.provider === connector.id
+                        && model.api !== undefined
+                        && hostAllowed(String(model.baseUrl ?? ""), connector.hosts));
+                    if (restored.length > 0 && !(await context.publish({ update: () => (models = restored) })))
+                        return;
+                }
             }
             if (!context.allowNetwork || context.signal.aborted)
                 return;
-            const credential = await activeCredential(connector, context.signal, { refresh: true });
-            if (credential === undefined)
+            // 每个账号各自拉自己的目录：企业号/个人号返回的模型表不同。
+            // 单账号失败只丢它自己那份（保留旧快照），不影响其它账号。
+            let refreshed = false;
+            await Promise.allSettled(orderedAccountIds().map(async (accountId) => {
+                const account = accounts.find((entry) => entry.accountId === accountId);
+                if (account === undefined)
+                    return;
+                const credential = await freshCredential(connector, account, context.signal);
+                const result = await connector.catalog(credential, context.signal);
+                if (!result.ok || result.value.length === 0)
+                    return;
+                writeAccountCatalog(connector.id, credential.accountId, result.value);
+                refreshed = true;
+            }));
+            if (!refreshed)
                 return;
-            const result = await connector.catalog(credential, context.signal);
-            // 失败：保留上一份目录，不让单个账号的接口异常把整个 provider 的刷新标成失败
-            // （/model 会弹「Could not refresh」并只显示缓存模型）。原因由 /tandem models / doctor 显式给出。
-            if (!result.ok)
-                return;
-            const next = result.value.map((entry) => toModel(entry, credential));
+            const next = rebuildModels(undefined);
             if (next.length === 0)
                 return;
-            writeCatalogSnapshot(connector.id, result.value);
             await context.publish({
                 persist: { models: next, checkedAt: Date.now() },
                 update: () => (models = next),

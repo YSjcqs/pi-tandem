@@ -3,7 +3,7 @@
  * 运行：npm run test:provider
  */
 import assert from "node:assert/strict";
-import { saveAccount } from "../src/core/vault.ts";
+import { saveAccount, setActive } from "../src/core/vault.ts";
 import { createConnectorProvider } from "../src/core/provider.ts";
 
 const entry = (id) => ({
@@ -88,6 +88,37 @@ export default async function check(_pi) {
   await createConnectorProvider(emptyCatalog).provider.refreshModels(emptyCatalogCtx);
   assert.equal(emptyCatalogCtx.published.length, 0);
 
+  // 多账号目录不同：模型列表是各账号目录的并集（活跃账号优先）
+  const multi = fakeConnector("pc-multi", {
+    catalog: async (cred) => ({ ok: true, value: cred.accountId === "ent" ? [entry("ent-only"), entry("shared")] : [entry("personal-only"), entry("shared")] }),
+  });
+  saveAccount(multi.id, { accountId: "ent", label: "企业", accessToken: "t", source: "login", extra: {} });
+  saveAccount(multi.id, { accountId: "personal", label: "个人", accessToken: "t", source: "login", extra: {} }, { activate: false });
+  setActive(multi.id, "personal");
+  const multiBundle = createConnectorProvider(multi);
+  await multiBundle.provider.refreshModels(context());
+  assert.deepEqual(multiBundle.provider.getModels().map((m) => m.id), ["personal-only", "shared", "ent-only"], "第8项 多账号目录并集且活跃账号优先");
+
+  // 离线刷新优先恢复自有快照并集，不能被 Pi 持久化的旧列表盖回去
+  const offlineStored = context({
+    stored: { models: [{ ...entry("stale"), api: "openai-completions", provider: multi.id, baseUrl: "https://fake.example/v1" }] },
+    allowNetwork: false,
+  });
+  await multiBundle.provider.refreshModels(offlineStored);
+  assert.deepEqual(multiBundle.provider.getModels().map((m) => m.id), ["personal-only", "shared", "ent-only"], "第9项 自有快照优先于 stored");
+
+  // 单账号失败只丢它自己那份，其它账号的模型仍在
+  const partial = fakeConnector("pc-partial", {
+    catalog: async (cred) => cred.accountId === "bad"
+      ? { ok: false, reason: "http 401" }
+      : { ok: true, value: [entry("live-model")] },
+  });
+  saveAccount(partial.id, { accountId: "good", label: "G", accessToken: "t", source: "login", extra: {} });
+  saveAccount(partial.id, { accountId: "bad", label: "B", accessToken: "t", source: "login", extra: {} }, { activate: false });
+  const partialBundle = createConnectorProvider(partial);
+  await partialBundle.provider.refreshModels(context());
+  assert.deepEqual(partialBundle.provider.getModels().map((m) => m.id), ["live-model"], "第10项 单账号失败不清空其它账号的模型");
+
   // custom 档：唯一 key 绑定凭据，不共享可变状态
   saveAccount("pc-custom", { accountId: "p6", label: "F", accessToken: "tok", source: "login", extra: {} });
   const custom = fakeConnector("pc-custom", {
@@ -104,5 +135,5 @@ export default async function check(_pi) {
   assert.match(resolved.auth.apiKey, /^tandem-/u, "custom 档 apiKey 是唯一 key 而非 token");
   assert.equal(bundle.resolvedAccountId(), "p6", "message_end 能拿到本次选中的账号");
 
-  console.log("provider contract check OK (7 invariants)");
+  console.log("provider contract check OK (10 invariants)");
 }

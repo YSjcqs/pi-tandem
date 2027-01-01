@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.19
+
+- Fix: model list is now the union of every account's own catalog
+  (`catalog/<platform>/<accountId>.json`) instead of a single platform-level
+  snapshot. WorkBuddy enterprise and personal accounts return different
+  catalogues; when an enterprise account ran out of quota and the pool switched
+  to a personal account, its catalogue overwrote the shared snapshot and the
+  enterprise-only models (Claude / GPT / Gemini ...) vanished from `/model`.
+  `refreshModels` also no longer lets Pi's persisted `stored` list overwrite our
+  newer per-account snapshots, and refreshes each account separately (one
+  failing account no longer blocks the others).
+- Fix: failover no longer picks an `auth`-failed account back. Its score
+  (-1000) plus the same-model bonus (+1000) was exactly 0, so an expired
+  account could beat a healthy one and cause repeated 401s.
+- Fix: cooled-down outcomes (`quota` after 30 min etc.) no longer force an
+  account switch, so a manually chosen active account is respected again.
+- Fix: `/tandem models` and `tandem models <platform>` merge all accounts'
+  catalogues (and refresh per account) instead of using one credential.
+- Fix (review): selecting a model that only another account's catalogue has
+  now routes the request to that account; an empty or throwing catalogue no
+  longer wipes that account's cached snapshot; legacy platform-level snapshot
+  is attributed only to the active account; `refreshModels` only restores a
+  snapshot when the in-memory list is empty (does not overwrite a fresh
+  `setCatalog`).
+- 159 tests; provider contract check 10 invariants.
+
 ## 0.1.18
 
 - Fix: chat requests timed out at exactly 120s when generating very large

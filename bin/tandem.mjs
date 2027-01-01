@@ -17,7 +17,8 @@ const root = new URL("../dist/", import.meta.url);
 const { CONNECTORS, connectorIds, findConnector } = await import(new URL("core/registry.js", root));
 const { checkinAccount, runPool } = await import(new URL("core/checkin.js", root));
 const { freshCredential, needsRefresh } = await import(new URL("core/credentials.js", root));
-const { listAccounts } = await import(new URL("core/vault.js", root));
+const { listAccounts, activeAccountId } = await import(new URL("core/vault.js", root));
+const { writeAccountCatalog } = await import(new URL("core/catalog-cache.js", root));
 const { beijingDay, getRecord, recordKey } = await import(new URL("core/state.js", root));
 const fmt = await import(new URL("ui/format.js", root));
 
@@ -103,19 +104,36 @@ async function commandModels() {
     process.exitCode = 2;
     return;
   }
-  const credential = listAccounts(connector.id)[0];
-  if (credential === undefined) {
+  const accounts = listAccounts(connector.id);
+  if (accounts.length === 0) {
     console.error(fmt.noAccounts(connector.name));
     process.exitCode = 2;
     return;
   }
-  const result = await connector.catalog(credential, AbortSignal.timeout(30_000));
-  if (!result.ok) {
-    console.error(fmt.catalogFailed(result.reason));
+  // 与扩展一致：平台模型 = 各账号目录并集（企业号与个人号的目录不同），单账号失败只跳过它自己
+  const active = activeAccountId(connector.id);
+  const ordered = [...accounts].sort((a, b) => Number(b.accountId === active) - Number(a.accountId === active));
+  const seen = new Map();
+  let lastReason = "";
+  for (const account of ordered) {
+    let result;
+    try {
+      const credential = await freshCredential(connector, account, AbortSignal.timeout(30_000));
+      result = await connector.catalog(credential, AbortSignal.timeout(30_000));
+    } catch {
+      continue;
+    }
+    if (!result.ok || result.value.length === 0) { lastReason = result.ok ? "没有返回模型" : result.reason; continue; }
+    writeAccountCatalog(connector.id, account.accountId, result.value);
+    for (const entry of result.value) if (!seen.has(entry.id)) seen.set(entry.id, entry);
+  }
+  if (seen.size === 0) {
+    console.error(fmt.catalogFailed(lastReason === "" ? "没有返回模型" : lastReason));
     process.exitCode = 1;
     return;
   }
-  console.log(`${fmt.modelsHeader(connector.name, result.value.length)}\n${result.value.map((entry) => fmt.modelLine(entry)).join("\n")}`);
+  const entries = [...seen.values()];
+  console.log(`${fmt.modelsHeader(connector.name, entries.length)}\n${entries.map((entry) => fmt.modelLine(entry)).join("\n")}`);
 }
 
 function commandDoctor() {

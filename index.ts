@@ -10,7 +10,6 @@
 
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { writeCatalogSnapshot } from "./src/core/catalog-cache.ts";
 import { activeCredential, recordCurrentModel, recordPoolOutcome } from "./src/core/credentials.ts";
 import { configBool } from "./src/core/fields.ts";
 import { readJsonObject } from "./src/core/jsonfile.ts";
@@ -78,7 +77,7 @@ export default async function tandem(pi: ExtensionAPI): Promise<void> {
     if (credential === undefined) return;
     const result = await connector.catalog(credential, signal ?? AbortSignal.timeout(STARTUP_CATALOG_TIMEOUT_MS));
     if (!result.ok || result.value.length === 0) return;
-    writeCatalogSnapshot(connector.id, result.value);
+    // setCatalog 会把这份目录写进该账号的快照并重算平台并集
     bundles.get(connector.id)?.setCatalog(result.value, credential);
   };
 

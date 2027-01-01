@@ -246,8 +246,8 @@ export interface UsageSnapshot {
 | `id` / `name` | `workbuddy`、`workbuddy-global`、`minimax-code`、`trae` |
 | `auth.apiKey.check()` | 无副作用判断「是否已配置」（读 vault 活跃账号，**不联网**） |
 | `auth.apiKey.resolve()` | 读 vault → 需要时续期（单飞 + 文件锁）→ 返回 `{ apiKey, headers, baseUrl }` 与 `source` 标签 |
-| `getModels()` | 同步返回内存目录（自有快照 + `refreshModels` 发布结果） |
-| `refreshModels(ctx)` | `allowNetwork === false` 时只恢复 `stored`（且校验 `baseUrl` 白名单）；否则拉目录，成功后 `ctx.publish({ persist, update })`，失败保留上一份并抛出 |
+| `getModels()` | 同步返回内存目录：**平台所有账号目录的并集**（活跃账号优先；企业号与个人号的上游目录不同，只取活跃账号会让另一个账号专属的模型消失） |
+| `refreshModels(ctx)` | 自有快照并集优先于 `stored`（不把缓存盖回旧列表）；`allowNetwork === false` 时只恢复快照/`stored`（校验 `baseUrl` 白名单）；否则**每个账号各自拉自己的目录**写按账号快照，单账号失败只跳过它自己，全部失败保留上一份 |
 | `stream` / `streamSimple` | 交给 wire 层；`delegate` 档注入 `baseUrl/headers/fetch/onPayload`，`custom` 档注入 `baseUrl/headers/fetch` 并在 fetch 内完成请求体与响应体翻译，解析仍由内置 api 承担 |
 
 `createConnectorProvider()` 返回 `{ provider, setCatalog, resolvedAccountId }`（对象字面量，非 `createProvider()`）。内核在 `prepare()` 做 `baseUrl` 白名单兜底；custom 档用每次 `resolve()` 登记的唯一 key 反查凭据，避免并发串号。
@@ -343,7 +343,7 @@ MiniMax 的 refresh_token **单次使用、每次轮换**；两个并发 grant �
 | 无回环代理 | 进程内翻译，省一次 HTTP 往返与序列化 |
 | 流式直通 | SSE 逐帧解析，不整段缓冲；`custom` 档只做必要的信封拆解 |
 | 凭据缓存 | 每次请求 `resolve()` 读盘 + 按需续期；续期单飞（进程内 promise 去重 + 跨进程文件锁） |
-| 目录缓存 | 内存目录 + 落盘快照（无 TTL）；离线启动、`refreshModels` 离线阶段直接用快照 |
+| 目录缓存 | 内存目录 + 按账号落盘快照（`catalog/<平台>/<accountId>.json`，无 TTL）；平台模型列表为各账号目录并集；离线启动、`refreshModels` 离线阶段直接用快照 |
 | 零网络签到 | 今日全签时不做任何请求 |
 | 懒发现 | 外部客户端文件只在 `discover` 时读取，不在启动路径上 |
 | 全链路超时 | 每个请求都带 `AbortSignal.timeout`（参考实现里 MiniMax 业务请求无超时，是明确要避免的缺陷） |
@@ -733,7 +733,7 @@ tandem · 账号池
 | 2 | 未做 Trae 倍率注册表 | 只是 `label` 装饰；响应 1.4MB 且需分批/缓存/降级，成本远大于收益 |
 | 3 | 未做 MiniMax 会员面板 / `independent` 模式 | 前者字段各家不同；后者待 Q8 实测，属开放问题 |
 
-（当时状态：63 项测试通过；当前 153 项，见 §16 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
+（当时状态：63 项测试通过；当前 159 项，见 §16 末尾。）四期全部结束，剩余为 §15.2 的开放问题与可选打磨项。
 
 ### P4 追加：账号切换优先同类型模型
 
@@ -748,7 +748,7 @@ tandem · 账号池
 | `index.ts` | `session_start`（`ctx.model.id`）、`model_select`、`message_end` 三处记录当前模型；`message_end` 用 `activeAccount()` 而非 `[0]` 记录结论 |
 | `src/ui/commands.ts` + `format.ts` | `/tandem pool` 显示 `· 同模型` 标记 |
 
-行为保证（单测钉住）：命中同模型的账号**整体排在不命中者之前**，命中者内部仍按原打分排序；没有任何账号命中、或没记录当前模型、或 `modelIds` 未知时，完全退回原打分（不猜）。目录快照是平台级的，同平台各账号共享同一份 `modelIds`；若将来某账号目录不同，只需在 `poolMembers()` 换成按账号读快照。
+行为保证（单测钉住）：命中同模型的账号**整体排在不命中者之前**，命中者内部仍按原打分排序；没有任何账号命中、或没记录当前模型、或 `modelIds` 未知时，完全退回原打分（不猜）。目录快照是平台级的，同平台各账号共享同一份 `modelIds`；若将来某账号目录不同，只需在 `poolMembers()` 换成按账号读快照（0.1.19 已实现，见 §17）。
 
 ### 状态栏与通知口径修复
 
@@ -795,3 +795,20 @@ MiniMax 套餐接口（实测当前账号应答里没有任何倍率字段，所
 慢积分竞态、读不到积分不填 0、查询抛错不炸状态栏）、`test/commands.test.mjs`（9 项：能力矩阵、
 `login trae`/`login minimax` 拒绝、导入/使用/签到/共享/密钥/登出/目录/补全的组合边界），
 加上倍率与既有回归，**153 项测试**通过、类型检查 0 错误。
+
+## 17. 按账号目录（0.1.19）
+
+实测 WorkBuddy 企业号（`enterpriseId` 非空）与个人号的 `/v3/config` 返回的是**两份不同的模型表**（企业号 42 个含 Claude/GPT/Gemini 等，个人号 23 个）。目录快照原来是平台级一份：谁活跃就覆写谁。企业号额度用尽 → 账号池切到个人号 → 目录被个人号那份覆盖 → 企业专属模型从 `/model` 里消失，且 `refreshModels` 又用 Pi 持久化的旧列表盖回自有快照（「今天也没刷新」）。
+
+修复：
+- `catalog-cache.ts` 按账号存快照 `catalog/<平台>/<accountId>.json`；`readCatalogUnion()` 取并集（活跃账号优先），`readCatalogSnapshot()` 兼容旧版平台级快照作兜底。
+- `provider.ts`：`getModels()` = 并集；`refreshModels` 每账号各拉自己的目录（单账号失败只跳过自己），自有快照优先于 `context.stored`。
+- `credentials.ts` / `commands.ts` / `bin/tandem.mjs`：账号池成员用各自目录的模型集合做「同模型优先」；`/tandem models` 与 CLI 输出并集。
+- `failover.ts`：`PoolScore.eligible` 与分数分开——此前 `auth`（-1000 分）+ 同模型加成（+1000）恰好 0 分，会把已失效的账号选回来，造成反复 401。
+- `selectCredential`：冷却过期的结论按 `unknown` 处理，不再因为旧结论把用户显式切回的账号换走。
+- 评审补强（发布前两路评审的 P1）：
+  - **模型路由**：并集里的企业专属模型若仍用活跃个人号的 token 发出会直接失败；`selectCredential()` 现在在当前模型只有别的账号目录里有时换到那个账号（复用 `supportsModel` 的同模型加成）。
+  - **空目录不抹快照**：`/tandem models`、CLI 与 provider 一致，`ok:true` 但空数组/抛异常都不写快照，避免把该账号既有目录清成空。
+  - **legacy 归属**：旧平台级快照只归属活跃账号，不再让每个账号都「同模型可用」；`poolCommand` 改为复用 `poolMembers()`。
+  - **内存优先**：`refreshModels` 只在内存目录为空时恢复快照/`stored`，不覆盖刚 `setCatalog` 的新目录。
+- 新增回归：并集/活跃优先、auth 不被同模型加成选回、冷却后尊重 active 指针、企业专属模型路由、legacy 只归属活跃账号、空目录/异常不抹快照；provider 契约自检扩到 10 项（多账号并集、快照优先于 stored、单账号失败不清空）。**159 项测试**通过。
